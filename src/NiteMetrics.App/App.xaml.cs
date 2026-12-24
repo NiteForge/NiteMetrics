@@ -16,6 +16,8 @@ public partial class App : System.Windows.Application
     private TelemetryEngine? _engine;
     private NiteMetricsSettings _settings = new();
     private MainWindow? _mainWindow;
+    private OsdWindow? _osdWindow;
+    private GlobalHotkeyService? _hotkeyService;
     private Forms.NotifyIcon? _trayIcon;
 
     internal static UpdateCheckResult? LatestUpdateResult { get; set; }
@@ -36,6 +38,9 @@ public partial class App : System.Windows.Application
         _engine.Start();
 
         InitializeTrayIcon();
+
+        _hotkeyService = new GlobalHotkeyService(() => Dispatcher.BeginInvoke(ToggleOsd));
+        SyncOsdFromSettings();
 
         bool startMinimized = _settings.StartMinimized || e.Args.Any(a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
         if (!startMinimized)
@@ -93,6 +98,7 @@ public partial class App : System.Windows.Application
     {
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Open NiteMetrics", null, (_, _) => ShowMainWindow());
+        menu.Items.Add("Toggle In-Game OSD", null, (_, _) => ToggleOsd());
         menu.Items.Add("Check for Updates", null, async (_, _) =>
         {
             UpdateCheckResult res = await UpdateCheckService.CheckAsync();
@@ -200,8 +206,44 @@ public partial class App : System.Windows.Application
         }
     }
 
+    public void SyncOsdFromSettings()
+    {
+        _hotkeyService?.Register(_settings.OsdHotkey);
+
+        if (_settings.EnableOsd && _engine != null)
+        {
+            if (_osdWindow == null)
+            {
+                _osdWindow = new OsdWindow(_engine, _settings);
+                _osdWindow.Show();
+            }
+            else
+            {
+                _osdWindow.ApplyAppearance(_settings);
+            }
+        }
+        else if (_osdWindow != null)
+        {
+            _osdWindow.Close();
+            _osdWindow = null;
+        }
+    }
+
+    public void ToggleOsd()
+    {
+        _settings.EnableOsd = !_settings.EnableOsd;
+        _settings.Save();
+        SyncOsdFromSettings();
+    }
+
     public void ExitApplication()
     {
+        _hotkeyService?.Dispose();
+        _hotkeyService = null;
+
+        _osdWindow?.Close();
+        _osdWindow = null;
+
         if (_trayIcon != null)
         {
             _trayIcon.Visible = false;

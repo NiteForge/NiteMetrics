@@ -15,6 +15,22 @@ public sealed class NiteMetricsSettings
     public bool CheckForUpdatesOnStartup { get; set; } = true;
     public bool AutoInstallUpdates { get; set; } = false;
 
+    // Anti-cheat-safe borderless click-through In-Game OSD settings
+    public bool EnableOsd { get; set; } = false;
+    public bool OsdOnlyWhenGameActive { get; set; } = false;
+    public string OsdPosition { get; set; } = "TopLeft";
+    public string OsdColor { get; set; } = "#76E000";
+    public int OsdFontSize { get; set; } = 15;
+    public double OsdBackgroundOpacity { get; set; } = 0.0;
+    public string OsdHotkey { get; set; } = "Alt+R";
+    public bool OsdShowFps { get; set; } = true;
+    public bool OsdShowFpsLows { get; set; } = false;
+    public bool OsdShowGpu { get; set; } = true;
+    public bool OsdShowCpu { get; set; } = true;
+    public bool OsdShowRam { get; set; } = false;
+    public bool OsdShowFrametime { get; set; } = true;
+    public bool OsdShowPower { get; set; } = false;
+
     // Optional manual sensor identifier overrides (empty = automatic detection).
     public string? CpuUsageSensorId { get; set; }
     public string? CpuTempSensorId { get; set; }

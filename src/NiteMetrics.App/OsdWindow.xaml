@@ -1,0 +1,21 @@
+<Window x:Class="NiteMetrics.App.OsdWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        Focusable="False"
+        IsHitTestVisible="False"
+        ResizeMode="NoResize"
+        SizeToContent="WidthAndHeight">
+    <Border x:Name="OsdContainer" CornerRadius="6" Padding="10,5" Background="Transparent">
+        <StackPanel x:Name="MetricsPanel" Orientation="Horizontal" VerticalAlignment="Center">
+            <StackPanel.Effect>
+                <DropShadowEffect Color="#000000" BlurRadius="4" ShadowDepth="1" Opacity="0.85" />
+            </StackPanel.Effect>
+        </StackPanel>
+    </Border>
+</Window>

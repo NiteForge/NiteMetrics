@@ -59,6 +59,35 @@ public partial class MainWindow : Window
         EnableGpuCheck.IsChecked = _settings.EnableGpu;
         EnableMemoryCheck.IsChecked = _settings.EnableMemory;
         EnableMotherboardCheck.IsChecked = _settings.EnableMotherboard;
+
+        EnableOsdCheck.IsChecked = _settings.EnableOsd;
+        OsdOnlyGameCheck.IsChecked = _settings.OsdOnlyWhenGameActive;
+        SelectComboByTag(OsdPositionCombo, _settings.OsdPosition, 0);
+        SelectComboByTag(OsdColorCombo, _settings.OsdColor, 0);
+        SelectComboByTag(OsdFontSizeCombo, _settings.OsdFontSize.ToString(), 2);
+        SelectComboByTag(OsdOpacityCombo, _settings.OsdBackgroundOpacity.ToString(System.Globalization.CultureInfo.InvariantCulture), 0);
+        SelectComboByTag(OsdHotkeyCombo, _settings.OsdHotkey, 0);
+        OsdShowFpsCheck.IsChecked = _settings.OsdShowFps;
+        OsdShowLowsCheck.IsChecked = _settings.OsdShowFpsLows;
+        OsdShowGpuCheck.IsChecked = _settings.OsdShowGpu;
+        OsdShowCpuCheck.IsChecked = _settings.OsdShowCpu;
+        OsdShowRamCheck.IsChecked = _settings.OsdShowRam;
+        OsdShowFrametimeCheck.IsChecked = _settings.OsdShowFrametime;
+        OsdShowPowerCheck.IsChecked = _settings.OsdShowPower;
+    }
+
+    private static void SelectComboByTag(System.Windows.Controls.ComboBox combo, string? tag, int fallbackIndex)
+    {
+        foreach (ComboBoxItem item in combo.Items)
+        {
+            if (string.Equals(item.Tag?.ToString(), tag, StringComparison.OrdinalIgnoreCase))
+            {
+                combo.SelectedItem = item;
+                return;
+            }
+        }
+
+        combo.SelectedIndex = fallbackIndex;
     }
 
     private void SelectPollingInterval(int ms)
@@ -314,6 +343,23 @@ public partial class MainWindow : Window
             _settings.EnableMemory = EnableMemoryCheck.IsChecked == true;
             _settings.EnableMotherboard = EnableMotherboardCheck.IsChecked == true;
 
+            _settings.EnableOsd = EnableOsdCheck.IsChecked == true;
+            _settings.OsdOnlyWhenGameActive = OsdOnlyGameCheck.IsChecked == true;
+            _settings.OsdPosition = (OsdPositionCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "TopLeft";
+            _settings.OsdColor = (OsdColorCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "#76E000";
+            if (int.TryParse((OsdFontSizeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out int osdSize))
+                _settings.OsdFontSize = osdSize;
+            if (double.TryParse((OsdOpacityCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double osdOpacity))
+                _settings.OsdBackgroundOpacity = osdOpacity;
+            _settings.OsdHotkey = (OsdHotkeyCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "Alt+R";
+            _settings.OsdShowFps = OsdShowFpsCheck.IsChecked == true;
+            _settings.OsdShowFpsLows = OsdShowLowsCheck.IsChecked == true;
+            _settings.OsdShowGpu = OsdShowGpuCheck.IsChecked == true;
+            _settings.OsdShowCpu = OsdShowCpuCheck.IsChecked == true;
+            _settings.OsdShowRam = OsdShowRamCheck.IsChecked == true;
+            _settings.OsdShowFrametime = OsdShowFrametimeCheck.IsChecked == true;
+            _settings.OsdShowPower = OsdShowPowerCheck.IsChecked == true;
+
             _settings.CpuUsageSensorId = GetSelectedSensorId(CpuUsageSensorCombo);
             _settings.CpuTempSensorId = GetSelectedSensorId(CpuTempSensorCombo);
             _settings.CpuPowerSensorId = GetSelectedSensorId(CpuPowerSensorCombo);
@@ -325,6 +371,8 @@ public partial class MainWindow : Window
             _settings.Save();
             _engine.ApplySettings(_settings);
             StartupTaskService.SetEnabled(_settings.AutoStartWithWindows);
+            if (System.Windows.Application.Current is App app)
+                app.SyncOsdFromSettings();
 
             FooterStatusText.Text = $"Saved & applied at {DateTime.Now:HH:mm:ss}.";
         }

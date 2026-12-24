@@ -163,6 +163,83 @@
                 </Border>
             </Grid>
 
+            <!-- In-Game OSD Overlay Settings Card -->
+            <Border Style="{StaticResource CardBorder}" Margin="0,0,0,14">
+                <StackPanel>
+                    <TextBlock Text="In-Game OSD Overlay (Anti-Cheat-Safe, Click-Through)"
+                               FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource AccentGold}" Margin="0,0,0,10" />
+
+                    <WrapPanel Margin="0,0,0,10">
+                        <CheckBox x:Name="EnableOsdCheck" Content="Enable In-Game OSD Overlay" FontWeight="SemiBold" />
+                        <CheckBox x:Name="OsdOnlyGameCheck" Content="Show only while a game is rendering" />
+                    </WrapPanel>
+
+                    <UniformGrid Columns="5" Margin="0,0,0,10">
+                        <StackPanel Margin="0,0,8,0">
+                            <TextBlock Text="Position" Style="{StaticResource MetricLabel}" Margin="0,0,0,3" />
+                            <ComboBox x:Name="OsdPositionCombo">
+                                <ComboBoxItem Content="Top Left" Tag="TopLeft" />
+                                <ComboBoxItem Content="Top Center" Tag="TopCenter" />
+                                <ComboBoxItem Content="Top Right" Tag="TopRight" />
+                                <ComboBoxItem Content="Bottom Left" Tag="BottomLeft" />
+                                <ComboBoxItem Content="Bottom Center" Tag="BottomCenter" />
+                                <ComboBoxItem Content="Bottom Right" Tag="BottomRight" />
+                            </ComboBox>
+                        </StackPanel>
+                        <StackPanel Margin="4,0,4,0">
+                            <TextBlock Text="Color" Style="{StaticResource MetricLabel}" Margin="0,0,0,3" />
+                            <ComboBox x:Name="OsdColorCombo">
+                                <ComboBoxItem Content="Neon Green" Tag="#76E000" />
+                                <ComboBoxItem Content="Gold" Tag="#E0B44C" />
+                                <ComboBoxItem Content="Cyan" Tag="#38BDF8" />
+                                <ComboBoxItem Content="White" Tag="#F8FAFC" />
+                                <ComboBoxItem Content="Amber" Tag="#F59E0B" />
+                            </ComboBox>
+                        </StackPanel>
+                        <StackPanel Margin="4,0,4,0">
+                            <TextBlock Text="Font Size" Style="{StaticResource MetricLabel}" Margin="0,0,0,3" />
+                            <ComboBox x:Name="OsdFontSizeCombo">
+                                <ComboBoxItem Content="12 px" Tag="12" />
+                                <ComboBoxItem Content="14 px" Tag="14" />
+                                <ComboBoxItem Content="15 px (Default)" Tag="15" />
+                                <ComboBoxItem Content="18 px" Tag="18" />
+                                <ComboBoxItem Content="22 px" Tag="22" />
+                            </ComboBox>
+                        </StackPanel>
+                        <StackPanel Margin="4,0,4,0">
+                            <TextBlock Text="Background" Style="{StaticResource MetricLabel}" Margin="0,0,0,3" />
+                            <ComboBox x:Name="OsdOpacityCombo">
+                                <ComboBoxItem Content="Transparent (0%)" Tag="0" />
+                                <ComboBoxItem Content="Subtle (35%)" Tag="0.35" />
+                                <ComboBoxItem Content="Dark Pill (65%)" Tag="0.65" />
+                                <ComboBoxItem Content="Solid (85%)" Tag="0.85" />
+                            </ComboBox>
+                        </StackPanel>
+                        <StackPanel Margin="8,0,0,0">
+                            <TextBlock Text="Toggle Hotkey" Style="{StaticResource MetricLabel}" Margin="0,0,0,3" />
+                            <ComboBox x:Name="OsdHotkeyCombo">
+                                <ComboBoxItem Content="Alt + R" Tag="Alt+R" />
+                                <ComboBoxItem Content="Alt + O" Tag="Alt+O" />
+                                <ComboBoxItem Content="Ctrl + Shift + O" Tag="Ctrl+Shift+O" />
+                                <ComboBoxItem Content="F9" Tag="F9" />
+                                <ComboBoxItem Content="F10" Tag="F10" />
+                                <ComboBoxItem Content="Disabled" Tag="None" />
+                            </ComboBox>
+                        </StackPanel>
+                    </UniformGrid>
+
+                    <WrapPanel>
+                        <CheckBox x:Name="OsdShowFpsCheck" Content="FPS" />
+                        <CheckBox x:Name="OsdShowLowsCheck" Content="1% Low" />
+                        <CheckBox x:Name="OsdShowGpuCheck" Content="GPU (% &amp; °C)" />
+                        <CheckBox x:Name="OsdShowCpuCheck" Content="CPU (% &amp; °C)" />
+                        <CheckBox x:Name="OsdShowRamCheck" Content="RAM" />
+                        <CheckBox x:Name="OsdShowFrametimeCheck" Content="LAT / Frametime (ms)" />
+                        <CheckBox x:Name="OsdShowPowerCheck" Content="Power (W)" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+
             <!-- Sensor Override Mapping Card -->
             <Border Style="{StaticResource CardBorder}" Margin="0,0,0,14">
                 <StackPanel>

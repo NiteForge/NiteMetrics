@@ -1,38 +1,21 @@
-using System.Runtime.InteropServices;
-using System.Windows.Interop;
+using System.Windows.Input;
+using NHotkey;
+using NHotkey.Wpf;
 
 namespace NiteMetrics.App.Services;
 
 /// <summary>
-/// Registers a single system-wide Win32 hotkey to toggle the In-Game OSD live while gaming.
+/// Registers the global In-Game OSD toggle hotkey using the proven NHotkey.Wpf package.
 /// </summary>
-public sealed partial class GlobalHotkeyService : IDisposable
+public sealed class GlobalHotkeyService : IDisposable
 {
-    private const int WmHotkey = 0x0312;
-    private const int HotkeyId = 0x4E4D; // 'NM'
-    private const uint ModAlt = 0x0001;
-    private const uint ModControl = 0x0002;
-    private const uint ModNoRepeat = 0x4000;
-
-    private readonly HwndSource _source;
+    private const string HotkeyName = "NiteMetrics_ToggleOsd";
     private readonly Action _onPressed;
-    private bool _registered;
     private bool _disposed;
-
-    private static readonly IntPtr HwndMessage = new(-3);
 
     public GlobalHotkeyService(Action onPressed)
     {
         _onPressed = onPressed;
-        var p = new HwndSourceParameters("NiteMetrics_HotkeyHost")
-        {
-            Width = 0,
-            Height = 0,
-            WindowStyle = 0,
-            ParentWindow = HwndMessage // True message-only window — zero visual surface!
-        };
-        _source = new HwndSource(p);
-        _source.AddHook(WndProc);
     }
 
     public bool Register(string? hotkeySpec)
@@ -45,49 +28,58 @@ public sealed partial class GlobalHotkeyService : IDisposable
             return true;
         }
 
-        if (!TryParseHotkey(hotkeySpec, out uint modifiers, out uint vk))
+        if (!TryParseHotkey(hotkeySpec, out ModifierKeys modifiers, out Key key))
             return false;
 
-        _registered = RegisterHotKey(_source.Handle, HotkeyId, modifiers | ModNoRepeat, vk);
-        return _registered;
+        try
+        {
+            HotkeyManager.Current.AddOrReplace(HotkeyName, key, modifiers, OnHotkeyPressed);
+            return true;
+        }
+        catch (HotkeyAlreadyRegisteredException)
+        {
+            return false;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public void Unregister()
     {
-        if (_registered)
+        try
         {
-            UnregisterHotKey(_source.Handle, HotkeyId);
-            _registered = false;
+            HotkeyManager.Current.Remove(HotkeyName);
+        }
+        catch
+        {
+            // Ignore if not registered.
         }
     }
 
-    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    private void OnHotkeyPressed(object? sender, HotkeyEventArgs e)
     {
-        if (msg == WmHotkey && wParam.ToInt32() == HotkeyId)
-        {
-            _onPressed();
-            handled = true;
-        }
-
-        return IntPtr.Zero;
+        _onPressed();
+        e.Handled = true;
     }
 
-    private static bool TryParseHotkey(string spec, out uint modifiers, out uint vk)
+    private static bool TryParseHotkey(string spec, out ModifierKeys modifiers, out Key key)
     {
-        modifiers = 0;
-        vk = 0;
+        modifiers = ModifierKeys.None;
+        key = Key.None;
 
         return spec.Trim().ToUpperInvariant() switch
         {
-            "ALT+R" => Assign(ModAlt, 0x52, out modifiers, out vk),
-            "ALT+O" => Assign(ModAlt, 0x4F, out modifiers, out vk),
-            "CTRL+SHIFT+O" => Assign(ModControl | 0x0004, 0x4F, out modifiers, out vk),
-            "F9" => Assign(0, 0x78, out modifiers, out vk),
-            "F10" => Assign(0, 0x79, out modifiers, out vk),
+            "ALT+R" => Assign(ModifierKeys.Alt, Key.R, out modifiers, out key),
+            "ALT+O" => Assign(ModifierKeys.Alt, Key.O, out modifiers, out key),
+            "CTRL+SHIFT+O" => Assign(ModifierKeys.Control | ModifierKeys.Shift, Key.O, out modifiers, out key),
+            "F9" => Assign(ModifierKeys.None, Key.F9, out modifiers, out key),
+            "F10" => Assign(ModifierKeys.None, Key.F10, out modifiers, out key),
             _ => false
         };
 
-        static bool Assign(uint m, uint k, out uint mo, out uint ko)
+        static bool Assign(ModifierKeys m, Key k, out ModifierKeys mo, out Key ko)
         {
             mo = m;
             ko = k;
@@ -102,15 +94,5 @@ public sealed partial class GlobalHotkeyService : IDisposable
 
         _disposed = true;
         Unregister();
-        _source.RemoveHook(WndProc);
-        _source.Dispose();
     }
-
-    [LibraryImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
-
-    [LibraryImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool UnregisterHotKey(IntPtr hWnd, int id);
 }

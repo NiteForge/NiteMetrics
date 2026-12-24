@@ -1,16 +1,16 @@
-using System.Diagnostics;
-using System.Drawing;
 using System.Runtime;
-using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media.Imaging;
+using H.NotifyIcon;
+using H.NotifyIcon.Core;
 using NiteMetrics.App.Services;
 using NiteMetrics.Core.Settings;
 using NiteMetrics.Core.Telemetry;
-using Forms = System.Windows.Forms;
 
 namespace NiteMetrics.App;
 
-public partial class App : System.Windows.Application
+public partial class App : Application
 {
     private Mutex? _singleInstanceMutex;
     private TelemetryEngine? _engine;
@@ -18,7 +18,7 @@ public partial class App : System.Windows.Application
     private MainWindow? _mainWindow;
     private OsdWindow? _osdWindow;
     private GlobalHotkeyService? _hotkeyService;
-    private Forms.NotifyIcon? _trayIcon;
+    private TaskbarIcon? _trayIcon;
 
     internal static UpdateCheckResult? LatestUpdateResult { get; set; }
 
@@ -36,8 +36,6 @@ public partial class App : System.Windows.Application
         _settings = NiteMetricsSettings.Load();
         _engine = new TelemetryEngine(_settings);
 
-        // Initialize Tray, Hotkey, OSD, and MainWindow immediately (<200ms) while
-        // hardware & ETW initialization runs asynchronously in the background.
         InitializeTrayIcon();
 
         _hotkeyService = new GlobalHotkeyService(() => Dispatcher.BeginInvoke(ToggleOsd));
@@ -84,11 +82,10 @@ public partial class App : System.Windows.Application
 
                 _ = Dispatcher.BeginInvoke(() =>
                 {
-                    _trayIcon?.ShowBalloonTip(
-                        5000,
+                    _trayIcon?.ShowNotification(
                         "NiteMetrics Update Available",
                         $"Version v{result.LatestVersion} is available (current: v{result.CurrentVersion}).",
-                        Forms.ToolTipIcon.Info);
+                        NotificationIcon.Info);
                 });
             }
         }
@@ -100,16 +97,20 @@ public partial class App : System.Windows.Application
 
     private void InitializeTrayIcon()
     {
-        var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add("Open NiteMetrics", null, (_, _) => ShowMainWindow());
-        menu.Items.Add("Toggle In-Game OSD", null, (_, _) => ToggleOsd());
-        menu.Items.Add("Check for Updates", null, async (_, _) =>
+        var openItem = new MenuItem { Header = "Open NiteMetrics" };
+        openItem.Click += (_, _) => ShowMainWindow();
+
+        var toggleOsdItem = new MenuItem { Header = "Toggle In-Game OSD" };
+        toggleOsdItem.Click += (_, _) => ToggleOsd();
+
+        var checkUpdateItem = new MenuItem { Header = "Check for Updates" };
+        checkUpdateItem.Click += async (_, _) =>
         {
             UpdateCheckResult res = await UpdateCheckService.CheckAsync();
             LatestUpdateResult = res;
             if (res.UpdateAvailable)
             {
-                if (System.Windows.MessageBox.Show(
+                if (MessageBox.Show(
                     $"Version v{res.LatestVersion} is available (current: v{res.CurrentVersion}).\n\nDownload and install v{res.LatestVersion} automatically now?",
                     "NiteMetrics Update Available",
                     MessageBoxButton.YesNo,
@@ -119,54 +120,33 @@ public partial class App : System.Windows.Application
                     if (launched)
                         ExitApplication();
                     else
-                        _trayIcon?.ShowBalloonTip(3000, "NiteMetrics", msg, Forms.ToolTipIcon.Warning);
+                        _trayIcon?.ShowNotification("NiteMetrics", msg, NotificationIcon.Warning);
                 }
             }
             else
             {
-                _trayIcon?.ShowBalloonTip(3000, "NiteMetrics", res.Message, Forms.ToolTipIcon.Info);
+                _trayIcon?.ShowNotification("NiteMetrics", res.Message, NotificationIcon.Info);
             }
-        });
-        menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add("Exit", null, (_, _) => ExitApplication());
-
-        _trayIcon = new Forms.NotifyIcon
-        {
-            Text = "NiteMetrics — Hardware & ETW FPS Monitor",
-            Icon = CreateTrayIcon(),
-            ContextMenuStrip = menu,
-            Visible = true
         };
 
-        _trayIcon.DoubleClick += (_, _) => ShowMainWindow();
-    }
+        var exitItem = new MenuItem { Header = "Exit" };
+        exitItem.Click += (_, _) => ExitApplication();
 
-    private static Icon CreateTrayIcon()
-    {
-        using var bmp = new Bitmap(32, 32);
-        using var g = Graphics.FromImage(bmp);
-        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        g.Clear(Color.FromArgb(16, 18, 24));
-        using var pen = new Pen(Color.FromArgb(224, 180, 76), 2.5f);
-        g.DrawEllipse(pen, 3, 3, 25, 25);
-        using var pulsePen = new Pen(Color.FromArgb(52, 211, 153), 2.2f);
-        g.DrawLines(pulsePen, [
-            new PointF(7, 17),
-            new PointF(11, 17),
-            new PointF(14, 10),
-            new PointF(18, 22),
-            new PointF(21, 15),
-            new PointF(25, 15)
-        ]);
-        IntPtr hIcon = bmp.GetHicon();
-        try
+        var menu = new ContextMenu();
+        menu.Items.Add(openItem);
+        menu.Items.Add(toggleOsdItem);
+        menu.Items.Add(checkUpdateItem);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(exitItem);
+
+        _trayIcon = new TaskbarIcon
         {
-            return (Icon)Icon.FromHandle(hIcon).Clone();
-        }
-        finally
-        {
-            DestroyIcon(hIcon);
-        }
+            ToolTipText = "NiteMetrics — Hardware & ETW FPS Monitor",
+            IconSource = new BitmapImage(new Uri("pack://application:,,,/Resources/icon.ico")),
+            ContextMenu = menu
+        };
+        _trayIcon.TrayMouseDoubleClick += (_, _) => ShowMainWindow();
+        _trayIcon.ForceCreate();
     }
 
     public void ShowMainWindow()
@@ -190,9 +170,6 @@ public partial class App : System.Windows.Application
         _mainWindow.Activate();
     }
 
-    /// <summary>
-    /// Gently compacts the managed heap when closing the settings window (without EmptyWorkingSet page-fault stalls).
-    /// </summary>
     internal static void TrimMemory()
     {
         GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
@@ -243,7 +220,6 @@ public partial class App : System.Windows.Application
 
         if (_trayIcon != null)
         {
-            _trayIcon.Visible = false;
             _trayIcon.Dispose();
             _trayIcon = null;
         }
@@ -258,8 +234,4 @@ public partial class App : System.Windows.Application
         _singleInstanceMutex?.Dispose();
         Shutdown(0);
     }
-
-    [LibraryImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool DestroyIcon(IntPtr hIcon);
 }

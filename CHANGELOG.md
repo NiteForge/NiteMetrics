@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Zero-copy **Shared Memory IPC** (`NiteMetricsSharedMemory_v1`) using a lock-free seqlock and explicit read-only DACL for Authenticated Users so non-elevated Playnite plugins can read telemetry seamlessly.
 - Lightweight WPF System-Tray application with Modern Dark-Gold UI, live telemetry cards, status badges (ETW, PawnIO, Shared Memory), configurable polling interval, hardware module toggles, sensor override dropdowns, and Windows Task Scheduler autostart (no UAC prompt at logon).
 - Unit test suite (`NiteMetrics.Tests`) verifying Shared Memory seqlock round-trips and JSON settings persistence.
+- Portable single-file release build script (`build-dist.ps1`) producing a self-contained `dist/NiteMetrics.exe` with embedded Windows application icon (`Resources/icon.ico`).
 
 ### Security
 - Replaced `PAGE_EXECUTE_READWRITE` (RWX) CPUID shellcode in `OpCode.cs` with native `System.Runtime.Intrinsics.X86.X86Base.CpuId` and strict W^X (`PAGE_READWRITE` → `PAGE_EXECUTE_READ`) protection for `RDTSC`.

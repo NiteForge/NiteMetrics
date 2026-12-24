@@ -56,6 +56,16 @@ dotnet build NiteMetrics.sln -c Release -p:Platform=x64
 dotnet test NiteMetrics.sln -c Release -p:Platform=x64
 ```
 
+### Portable Single-File Executable (`dist/NiteMetrics.exe`)
+
+```powershell
+# Self-contained single-file executable (runs on any Windows 10/11 x64 PC)
+./build-dist.ps1
+
+# Smaller framework-dependent executable (requires .NET 10 Desktop Runtime)
+./build-dist.ps1 -FrameworkDependent
+```
+
 ## Contributors & License
 
 See [CONTRIBUTORS.md](CONTRIBUTORS.md) and [CHANGELOG.md](CHANGELOG.md).  

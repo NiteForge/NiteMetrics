@@ -6,6 +6,7 @@ obj/
 *.code-workspace
 TestResults/
 publish/
+dist/
 artifacts/
 *.nupkg
 *.snupkg

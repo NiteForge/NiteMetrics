@@ -12,6 +12,8 @@ public sealed class NiteMetricsSettings
     public bool EnableEtwFps { get; set; } = true;
     public bool StartMinimized { get; set; } = false;
     public bool AutoStartWithWindows { get; set; } = false;
+    public bool CheckForUpdatesOnStartup { get; set; } = true;
+    public bool AutoInstallUpdates { get; set; } = false;
 
     // Optional manual sensor identifier overrides (empty = automatic detection).
     public string? CpuUsageSensorId { get; set; }

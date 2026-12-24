@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Portable single-file release build script (`build-dist.ps1`) producing a self-contained `dist/NiteMetrics.exe` with embedded Windows application icon (`Resources/icon.ico`).
 - One-click **PawnIO Auto-Install** on the `PawnIO: Not Installed` status badge with confirmation prompt, Authenticode signature verification in `%ProgramData%\NiteMetrics\Installer`, and live hardware re-initialization without restarting.
 - Windows Setup Installer (`installer/NiteMetrics.iss`, Inno Setup 6) installing to `Program Files\NiteMetrics`, registering elevated Task Scheduler autostart (no UAC prompt), and cleaning up on uninstall.
+- Automatic & manual **GitHub Releases Update Check & Auto-Update** (`UpdateCheckService`) against `NiteForge/NiteMetrics` with startup toggle, optional silent auto-install toggle, SHA-256 verification (`SHA256SUMS.txt`), clickable header update badge, footer button, tray menu action, and `.github/workflows/release.yml` release automation.
+- Automatic & manual **GitHub Releases Update Check & Auto-Update** (`UpdateCheckService`) against `NiteForge/NiteMetrics` with startup toggle, optional silent auto-install toggle, SHA-256 verification (`SHA256SUMS.txt`), clickable header update badge, footer button, tray menu action, and `.github/workflows/release.yml` release automation.
 
 ### Changed
 - **Drastic RAM & .NET 10 Runtime Optimizations**:

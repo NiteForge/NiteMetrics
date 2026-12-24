@@ -21,6 +21,7 @@ public partial class MainWindow : Window
     private readonly NiteMetricsSettings _settings;
     private bool _isDriverActive;
     private bool _isInstallingPawnIo;
+    private UpdateCheckResult? _latestUpdate;
 
     public MainWindow(TelemetryEngine engine, NiteMetricsSettings settings)
     {
@@ -34,6 +35,9 @@ public partial class MainWindow : Window
         _engine.SnapshotUpdated += OnSnapshotUpdated;
         if (_engine.Latest is { } latest)
             UpdateUi(latest);
+
+        if (App.LatestUpdateResult is { UpdateAvailable: true } pendingUpdate)
+            ApplyUpdateBadge(pendingUpdate);
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -48,6 +52,8 @@ public partial class MainWindow : Window
         SelectPollingInterval(_settings.PollingIntervalMs);
         StartMinimizedCheck.IsChecked = _settings.StartMinimized;
         AutoStartCheck.IsChecked = StartupTaskService.IsEnabled() || _settings.AutoStartWithWindows;
+        CheckUpdatesCheck.IsChecked = _settings.CheckForUpdatesOnStartup;
+        AutoInstallUpdatesCheck.IsChecked = _settings.AutoInstallUpdates;
         EnableEtwFpsCheck.IsChecked = _settings.EnableEtwFps;
         EnableCpuCheck.IsChecked = _settings.EnableCpu;
         EnableGpuCheck.IsChecked = _settings.EnableGpu;
@@ -218,6 +224,76 @@ public partial class MainWindow : Window
 
     private void MinimizeToTray_Click(object sender, RoutedEventArgs e) => Close();
 
+    private void ApplyUpdateBadge(UpdateCheckResult result)
+    {
+        if (result.UpdateAvailable)
+        {
+            _latestUpdate = result;
+            UpdateBadgeText.Text = $"Update v{result.LatestVersion}";
+            UpdateBadge.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            UpdateBadge.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private async void UpdateBadge_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (_latestUpdate is { UpdateAvailable: true } update)
+            await PromptAndInstallUpdateAsync(update);
+    }
+
+    private async Task PromptAndInstallUpdateAsync(UpdateCheckResult result)
+    {
+        MessageBoxResult answer = System.Windows.MessageBox.Show(
+            this,
+            $"A new version of NiteMetrics is available!\n\nCurrent: v{result.CurrentVersion}\nLatest: v{result.LatestVersion}\n\nDownload and install v{result.LatestVersion} automatically now?",
+            "NiteMetrics Update Available",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Information);
+
+        if (answer != MessageBoxResult.Yes)
+            return;
+
+        CheckUpdatesButton.IsEnabled = false;
+        try
+        {
+            (bool launched, string msg) = await UpdateCheckService.DownloadAndInstallAsync(
+                result,
+                status => Dispatcher.BeginInvoke(() => FooterStatusText.Text = status));
+
+            FooterStatusText.Text = msg;
+            if (launched && System.Windows.Application.Current is App app)
+                app.ExitApplication();
+        }
+        finally
+        {
+            CheckUpdatesButton.IsEnabled = true;
+        }
+    }
+
+    private async void CheckUpdatesButton_Click(object sender, RoutedEventArgs e)
+    {
+        CheckUpdatesButton.IsEnabled = false;
+        FooterStatusText.Text = "Checking GitHub Releases for updates...";
+
+        try
+        {
+            UpdateCheckResult result = await UpdateCheckService.CheckAsync();
+            App.LatestUpdateResult = result;
+            ApplyUpdateBadge(result);
+            FooterStatusText.Text = result.Message;
+
+            if (result.UpdateAvailable)
+                await PromptAndInstallUpdateAsync(result);
+        }
+        finally
+        {
+            CheckUpdatesButton.IsEnabled = true;
+        }
+    }
+
     private void SaveAndApply_Click(object sender, RoutedEventArgs e)
     {
         try
@@ -230,6 +306,8 @@ public partial class MainWindow : Window
 
             _settings.StartMinimized = StartMinimizedCheck.IsChecked == true;
             _settings.AutoStartWithWindows = AutoStartCheck.IsChecked == true;
+            _settings.CheckForUpdatesOnStartup = CheckUpdatesCheck.IsChecked == true;
+            _settings.AutoInstallUpdates = AutoInstallUpdatesCheck.IsChecked == true;
             _settings.EnableEtwFps = EnableEtwFpsCheck.IsChecked == true;
             _settings.EnableCpu = EnableCpuCheck.IsChecked == true;
             _settings.EnableGpu = EnableGpuCheck.IsChecked == true;

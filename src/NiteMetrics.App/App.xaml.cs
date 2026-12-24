@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Runtime;
 using System.Runtime.InteropServices;
 using System.Windows;
+using NiteMetrics.App.Services;
 using NiteMetrics.Core.Settings;
 using NiteMetrics.Core.Telemetry;
 using Forms = System.Windows.Forms;
@@ -16,6 +17,8 @@ public partial class App : System.Windows.Application
     private NiteMetricsSettings _settings = new();
     private MainWindow? _mainWindow;
     private Forms.NotifyIcon? _trayIcon;
+
+    internal static UpdateCheckResult? LatestUpdateResult { get; set; }
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -43,12 +46,77 @@ public partial class App : System.Windows.Application
         {
             TrimMemory();
         }
+
+        if (_settings.CheckForUpdatesOnStartup)
+        {
+            _ = CheckForUpdatesInBackgroundAsync();
+        }
+    }
+
+    private async Task CheckForUpdatesInBackgroundAsync()
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            UpdateCheckResult result = await UpdateCheckService.CheckAsync().ConfigureAwait(false);
+            LatestUpdateResult = result;
+
+            if (result.UpdateAvailable)
+            {
+                if (_settings.AutoInstallUpdates && !string.IsNullOrEmpty(result.SetupDownloadUrl))
+                {
+                    (bool launched, _) = await UpdateCheckService.DownloadAndInstallAsync(result).ConfigureAwait(false);
+                    if (launched)
+                    {
+                        _ = Dispatcher.BeginInvoke(ExitApplication);
+                        return;
+                    }
+                }
+
+                _ = Dispatcher.BeginInvoke(() =>
+                {
+                    _trayIcon?.ShowBalloonTip(
+                        5000,
+                        "NiteMetrics Update Available",
+                        $"Version v{result.LatestVersion} is available (current: v{result.CurrentVersion}).",
+                        Forms.ToolTipIcon.Info);
+                });
+            }
+        }
+        catch
+        {
+            // Never disrupt background telemetry on update check error.
+        }
     }
 
     private void InitializeTrayIcon()
     {
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Open NiteMetrics", null, (_, _) => ShowMainWindow());
+        menu.Items.Add("Check for Updates", null, async (_, _) =>
+        {
+            UpdateCheckResult res = await UpdateCheckService.CheckAsync();
+            LatestUpdateResult = res;
+            if (res.UpdateAvailable)
+            {
+                if (System.Windows.MessageBox.Show(
+                    $"Version v{res.LatestVersion} is available (current: v{res.CurrentVersion}).\n\nDownload and install v{res.LatestVersion} automatically now?",
+                    "NiteMetrics Update Available",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Information) == MessageBoxResult.Yes)
+                {
+                    (bool launched, string msg) = await UpdateCheckService.DownloadAndInstallAsync(res);
+                    if (launched)
+                        ExitApplication();
+                    else
+                        _trayIcon?.ShowBalloonTip(3000, "NiteMetrics", msg, Forms.ToolTipIcon.Warning);
+                }
+            }
+            else
+            {
+                _trayIcon?.ShowBalloonTip(3000, "NiteMetrics", res.Message, Forms.ToolTipIcon.Info);
+            }
+        });
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => ExitApplication());
 

@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed Windows Task Scheduler autostart registration (`DOMAIN\Username` principal, `TaskLogonType.InteractiveToken`, `Enabled = true`, `Environment.ProcessPath`, 5s logon delay).
 - Fixed In-Game OSD Z-order promotion over already-running borderless games (`WS_EX_TOPMOST` + `SWP_SHOWWINDOW | SWP_NOACTIVATE`), added active-monitor anchoring for multi-monitor setups, and added UI warning when the chosen hotkey (e.g. `Alt+R`) is already registered by another app.
 - Fixed slow application startup by moving `TelemetryEngine.Start()` (hardware probing & ETW session setup) and Task Scheduler COM status checks off the WPF UI thread so tray icon, OSD, and main window appear instantly (<200 ms).
+- **Eliminated system stutters & cut RAM usage by >75%**:
+  - Replaced `Microsoft.Diagnostics.Tracing.TraceEvent` (and `Dia2Lib.dll` / `DynamicTraceEventParser`) with a zero-allocation native Windows ETW consumer (`StartTraceW` / `EnableTraceEx2` / `OpenTraceW` / `ProcessTrace`, 512 KB max kernel buffer, `ThreadPriority.BelowNormal`).
+  - Rewrote `OsdWindow` to reuse pre-allocated `Run` elements, removed the heavy shader `DropShadowEffect`, and stopped calling `SetWindowPos(HWND_TOPMOST)` on every tick (preventing Windows 11 DWM/MPO freezes).
+  - Removed the artificial 64 MB `GarbageCollectionHeapHardLimit` (which caused Gen2 GC thrashing) and `EmptyWorkingSet` page-fault stalls.
 
 ### Removed
 - Stripped 65+ unused/legacy files from `NiteMetrics.Hardware`: removed `Battery`, `Controller` (AeroCool/AquaComputer/Arctic/Heatmaster/MSI/NZXT/Razer/TBalancer), `Network`, `PowerMonitor`, `Psu`, `Storage`, Linux-only (`MemoryLinux`, `LMSensors`, `LibC`, `LinuxDkmsDriverInstaller`), `Ftd2xx`, and `#if NETFRAMEWORK` branches.

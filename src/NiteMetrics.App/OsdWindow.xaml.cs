@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Windows;
-using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Interop;
 using System.Windows.Media;
 using NiteMetrics.Core.Settings;
@@ -11,9 +11,9 @@ using ColorConverter = System.Windows.Media.ColorConverter;
 namespace NiteMetrics.App;
 
 /// <summary>
-/// Ultralight, anti-cheat-safe borderless click-through In-Game OSD overlay.
-/// Uses Win32 WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST
-/// with zero DLL injection and automatic Z-order re-promotion over already-running borderless games.
+/// Ultralight, anti-cheat-safe, zero-DWM-hitch borderless click-through In-Game OSD overlay.
+/// Reuses fixed Run elements (no visual tree rebuilds, no shader DropShadowEffect) and only
+/// updates Window Z-order / monitor position when the active monitor actually changes.
 /// </summary>
 public partial class OsdWindow : Window
 {
@@ -35,6 +35,24 @@ public partial class OsdWindow : Window
     private SolidColorBrush _accentBrush = new(Color.FromRgb(118, 224, 0));
     private SolidColorBrush _separatorBrush = new(Color.FromArgb(140, 118, 224, 0));
     private IntPtr _hwnd;
+    private IntPtr _lastMonitor;
+    private string _lastRenderedKey = string.Empty;
+
+    // Pre-allocated inline runs — updated in-place with zero visual tree churn.
+    private readonly Run _fpsLabel = new("FPS ");
+    private readonly Run _fpsVal = new("—") { FontWeight = FontWeights.Bold };
+    private readonly Run _sep1 = new("  |  ");
+    private readonly Run _gpuLabel = new("GPU ");
+    private readonly Run _gpuVal = new("—") { FontWeight = FontWeights.Bold };
+    private readonly Run _sep2 = new("  |  ");
+    private readonly Run _cpuLabel = new("CPU ");
+    private readonly Run _cpuVal = new("—") { FontWeight = FontWeights.Bold };
+    private readonly Run _sep3 = new("  |  ");
+    private readonly Run _ramLabel = new("RAM ");
+    private readonly Run _ramVal = new("—") { FontWeight = FontWeights.Bold };
+    private readonly Run _sep4 = new("  |  ");
+    private readonly Run _latLabel = new("LAT ");
+    private readonly Run _latVal = new("—") { FontWeight = FontWeights.Bold };
 
     public OsdWindow(TelemetryEngine engine, NiteMetricsSettings settings)
     {
@@ -43,7 +61,7 @@ public partial class OsdWindow : Window
         _settings = settings;
 
         ApplyAppearance(_settings);
-        SizeChanged += (_, _) => Reposition();
+        SizeChanged += (_, _) => Reposition(force: false);
         Loaded += (_, _) => PromoteTopMost();
 
         _engine.SnapshotUpdated += OnSnapshotUpdated;
@@ -57,7 +75,7 @@ public partial class OsdWindow : Window
         _hwnd = new WindowInteropHelper(this).Handle;
         int exStyle = GetWindowLong(_hwnd, GwlExStyle);
         _ = SetWindowLong(_hwnd, GwlExStyle, exStyle | WsExTopMost | WsExTransparent | WsExToolWindow | WsExNoActivate);
-        Reposition();
+        Reposition(force: true);
         PromoteTopMost();
     }
 
@@ -72,8 +90,6 @@ public partial class OsdWindow : Window
         if (_hwnd == IntPtr.Zero)
             return;
 
-        // Re-assert HWND_TOPMOST with SWP_SHOWWINDOW | SWP_NOACTIVATE so the OSD surfaces
-        // above borderless games that were already running before the OSD was toggled on.
         SetWindowPos(_hwnd, HwndTopMost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate | SwpShowWindow);
     }
 
@@ -97,16 +113,46 @@ public partial class OsdWindow : Window
         _separatorBrush = new SolidColorBrush(Color.FromArgb(130, accent.R, accent.G, accent.B));
         _separatorBrush.Freeze();
 
+        OsdText.FontSize = Math.Clamp(settings.OsdFontSize, 10, 32);
+        OsdText.Foreground = _accentBrush;
+
         byte bgAlpha = (byte)Math.Clamp(Math.Round(settings.OsdBackgroundOpacity * 255.0), 0, 255);
         OsdContainer.Background = bgAlpha == 0
             ? System.Windows.Media.Brushes.Transparent
             : new SolidColorBrush(Color.FromArgb(bgAlpha, 12, 14, 20));
 
+        RebuildInlines();
+        _lastRenderedKey = string.Empty;
+
         if (_engine.Latest is { } latest)
             RenderMetrics(latest);
 
-        Reposition();
+        Reposition(force: true);
         PromoteTopMost();
+    }
+
+    private void RebuildInlines()
+    {
+        OsdText.Inlines.Clear();
+        bool hasAny = false;
+
+        void AppendPair(Run sep, Run label, Run val)
+        {
+            if (hasAny)
+            {
+                sep.Foreground = _separatorBrush;
+                OsdText.Inlines.Add(sep);
+            }
+            OsdText.Inlines.Add(label);
+            OsdText.Inlines.Add(val);
+            hasAny = true;
+        }
+
+        if (_settings.OsdShowFps) AppendPair(_sep1, _fpsLabel, _fpsVal);
+        if (_settings.OsdShowGpu) AppendPair(_sep2, _gpuLabel, _gpuVal);
+        if (_settings.OsdShowCpu) AppendPair(_sep3, _cpuLabel, _cpuVal);
+        if (_settings.OsdShowRam) AppendPair(_sep4, _ramLabel, _ramVal);
+        if (_settings.OsdShowFrametime) AppendPair(new Run("  |  ") { Foreground = _separatorBrush }, _latLabel, _latVal);
     }
 
     private void OnSnapshotUpdated(LiveTelemetryView view)
@@ -126,99 +172,56 @@ public partial class OsdWindow : Window
             return;
         }
 
-        if (Visibility != Visibility.Visible)
+        bool becameVisible = Visibility != Visibility.Visible;
+        if (becameVisible)
             Visibility = Visibility.Visible;
 
-        double fontSize = Math.Clamp(_settings.OsdFontSize, 10, 32);
-        MetricsPanel.Children.Clear();
+        string fpsText = fps.Fps.HasValue ? $"{Math.Round(fps.Fps.Value):0}" : "—";
+        if (_settings.OsdShowFpsLows && fps.Fps1PercentLow.HasValue)
+            fpsText += $"  1% {Math.Round(fps.Fps1PercentLow.Value):0}";
 
-        bool hasAny = false;
+        string gpuText = hw.GpuUsage.HasValue ? $"{Math.Round(hw.GpuUsage.Value):0} %" : "—";
+        if (hw.GpuTemperature.HasValue) gpuText += $" {Math.Round(hw.GpuTemperature.Value):0} °C";
+        if (_settings.OsdShowPower && hw.GpuPower.HasValue) gpuText += $" {Math.Round(hw.GpuPower.Value):0} W";
 
-        if (_settings.OsdShowFps)
+        string cpuText = hw.CpuUsage.HasValue ? $"{Math.Round(hw.CpuUsage.Value):0} %" : "—";
+        if (hw.CpuTemperature.HasValue) cpuText += $" {Math.Round(hw.CpuTemperature.Value):0} °C";
+        if (_settings.OsdShowPower && hw.CpuPower.HasValue) cpuText += $" {Math.Round(hw.CpuPower.Value):0} W";
+
+        string ramText = hw.RamUsage.HasValue ? $"{Math.Round(hw.RamUsage.Value):0} %" : "—";
+        if (hw.RamUsedGb.HasValue) ramText += $" ({hw.RamUsedGb.Value:0.0} GB)";
+
+        string latText = fps.FrameTimeMs.HasValue ? $"{fps.FrameTimeMs.Value:0.0} ms" : "—";
+
+        string key = $"{fpsText}|{gpuText}|{cpuText}|{ramText}|{latText}";
+        if (!string.Equals(key, _lastRenderedKey, StringComparison.Ordinal))
         {
-            string val = fps.Fps.HasValue ? $"{Math.Round(fps.Fps.Value):0}" : "—";
-            if (_settings.OsdShowFpsLows && fps.Fps1PercentLow.HasValue)
-                val += $"  1% {Math.Round(fps.Fps1PercentLow.Value):0}";
-
-            AddSegment("FPS", val, fontSize, ref hasAny);
+            _lastRenderedKey = key;
+            _fpsVal.Text = fpsText;
+            _gpuVal.Text = gpuText;
+            _cpuVal.Text = cpuText;
+            _ramVal.Text = ramText;
+            _latVal.Text = latText;
         }
 
-        if (_settings.OsdShowGpu)
+        // Only reposition / re-promote Z-order when monitor changes or visibility just toggled —
+        // NEVER call SetWindowPos every second (prevents Windows 11 DWM / MPO stutters!).
+        IntPtr fg = GetForegroundWindow();
+        IntPtr curMon = MonitorFromWindow(fg, MonitorDefaultToPrimary);
+        if (becameVisible || curMon != _lastMonitor)
         {
-            string u = hw.GpuUsage.HasValue ? $"{Math.Round(hw.GpuUsage.Value):0} %" : "—";
-            string t = hw.GpuTemperature.HasValue ? $" {Math.Round(hw.GpuTemperature.Value):0} °C" : string.Empty;
-            string p = _settings.OsdShowPower && hw.GpuPower.HasValue ? $" {Math.Round(hw.GpuPower.Value):0} W" : string.Empty;
-            AddSegment("GPU", $"{u}{t}{p}", fontSize, ref hasAny);
+            _lastMonitor = curMon;
+            Reposition(force: true);
+            PromoteTopMost();
         }
-
-        if (_settings.OsdShowCpu)
-        {
-            string u = hw.CpuUsage.HasValue ? $"{Math.Round(hw.CpuUsage.Value):0} %" : "—";
-            string t = hw.CpuTemperature.HasValue ? $" {Math.Round(hw.CpuTemperature.Value):0} °C" : string.Empty;
-            string p = _settings.OsdShowPower && hw.CpuPower.HasValue ? $" {Math.Round(hw.CpuPower.Value):0} W" : string.Empty;
-            AddSegment("CPU", $"{u}{t}{p}", fontSize, ref hasAny);
-        }
-
-        if (_settings.OsdShowRam)
-        {
-            string r = hw.RamUsage.HasValue ? $"{Math.Round(hw.RamUsage.Value):0} %" : "—";
-            if (hw.RamUsedGb.HasValue)
-                r += $" ({hw.RamUsedGb.Value:0.0} GB)";
-            AddSegment("RAM", r, fontSize, ref hasAny);
-        }
-
-        if (_settings.OsdShowFrametime)
-        {
-            string ft = fps.FrameTimeMs.HasValue ? $"{fps.FrameTimeMs.Value:0.0} ms" : "—";
-            AddSegment("LAT", ft, fontSize, ref hasAny);
-        }
-
-        Reposition();
-        PromoteTopMost();
     }
 
-    private void AddSegment(string label, string value, double fontSize, ref bool hasAny)
+    private void Reposition(bool force)
     {
-        if (hasAny)
-        {
-            MetricsPanel.Children.Add(new TextBlock
-            {
-                Text = "|",
-                Foreground = _separatorBrush,
-                FontSize = fontSize,
-                FontWeight = FontWeights.Light,
-                Margin = new Thickness(10, 0, 10, 0),
-                VerticalAlignment = VerticalAlignment.Center
-            });
-        }
+        if (!force && ActualWidth <= 0)
+            return;
 
-        MetricsPanel.Children.Add(new TextBlock
-        {
-            Text = label,
-            Foreground = _accentBrush,
-            FontSize = fontSize,
-            FontWeight = FontWeights.Normal,
-            Margin = new Thickness(0, 0, 6, 0),
-            VerticalAlignment = VerticalAlignment.Center
-        });
-
-        MetricsPanel.Children.Add(new TextBlock
-        {
-            Text = value,
-            Foreground = _accentBrush,
-            FontSize = fontSize,
-            FontWeight = FontWeights.Bold,
-            VerticalAlignment = VerticalAlignment.Center
-        });
-
-        hasAny = true;
-    }
-
-    private void Reposition()
-    {
         const double margin = 16;
-
-        // Anchor on the monitor hosting the active foreground window (supports multi-monitor gaming).
         Rect bounds = GetActiveMonitorDipBounds();
         double w = ActualWidth > 0 ? ActualWidth : 420;
         double h = ActualHeight > 0 ? ActualHeight : 32;
@@ -245,7 +248,7 @@ public partial class OsdWindow : Window
                 Left = bounds.Right - w - margin;
                 Top = bounds.Bottom - h - margin - 48;
                 break;
-            default: // TopLeft
+            default:
                 Left = bounds.Left + margin;
                 Top = bounds.Top + margin;
                 break;

@@ -11,11 +11,7 @@
         IsHitTestVisible="False"
         ResizeMode="NoResize"
         SizeToContent="WidthAndHeight">
-    <Border x:Name="OsdContainer" CornerRadius="6" Padding="10,5" Background="Transparent">
-        <StackPanel x:Name="MetricsPanel" Orientation="Horizontal" VerticalAlignment="Center">
-            <StackPanel.Effect>
-                <DropShadowEffect Color="#000000" BlurRadius="4" ShadowDepth="1" Opacity="0.85" />
-            </StackPanel.Effect>
-        </StackPanel>
+    <Border x:Name="OsdContainer" CornerRadius="6" Padding="10,4" Background="Transparent">
+        <TextBlock x:Name="OsdText" VerticalAlignment="Center" TextOptions.TextFormattingMode="Display" />
     </Border>
 </Window>

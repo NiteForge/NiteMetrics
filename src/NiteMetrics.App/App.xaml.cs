@@ -191,23 +191,12 @@ public partial class App : System.Windows.Application
     }
 
     /// <summary>
-    /// Releases WPF visual tree & compacts the managed heap when sitting idle in the system tray.
+    /// Gently compacts the managed heap when closing the settings window (without EmptyWorkingSet page-fault stalls).
     /// </summary>
     internal static void TrimMemory()
     {
         GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
-        GC.WaitForPendingFinalizers();
-        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
-
-        try
-        {
-            EmptyWorkingSet(Process.GetCurrentProcess().Handle);
-        }
-        catch
-        {
-            // Best-effort OS working set trim.
-        }
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false, compacting: true);
     }
 
     public bool SyncOsdFromSettings()
@@ -273,8 +262,4 @@ public partial class App : System.Windows.Application
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool DestroyIcon(IntPtr hIcon);
-
-    [LibraryImport("psapi.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool EmptyWorkingSet(IntPtr hProcess);
 }

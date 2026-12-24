@@ -17,7 +17,10 @@
     <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
     <RetainVMGarbageCollection>false</RetainVMGarbageCollection>
     <TieredPGO>true</TieredPGO>
-    <GarbageCollectionHeapHardLimit>0x04000000</GarbageCollectionHeapHardLimit>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <MetadataUpdaterSupport>false</MetadataUpdaterSupport>
+    <EnableUnsafeBinaryFormatterSerialization>false</EnableUnsafeBinaryFormatterSerialization>
+    <EventSourceSupport>false</EventSourceSupport>
   </PropertyGroup>
 
   <ItemGroup>

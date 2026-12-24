@@ -48,16 +48,6 @@ public static class HardwareDriver
         }
     }
 
-    internal static Hawk.DeviceHost GetStorageDeviceHost()
-    {
-        lock (_syncRoot)
-        {
-            return !Software.OperatingSystem.IsUnix && Instance is Hawk.HardwareDriver hawk
-                ? hawk.StorageDeviceHost
-                : null;
-        }
-    }
-
     internal static void BeginComputerDriverSwitch(Computer computer)
     {
         lock (_syncRoot)

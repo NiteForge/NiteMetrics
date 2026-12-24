@@ -1,11 +1,11 @@
-using System.Diagnostics;
 using System.IO;
+using System.Security.Principal;
 using Microsoft.Win32.TaskScheduler;
 
 namespace NiteMetrics.App.Services;
 
 /// <summary>
-/// Manages elevated autostart via Windows Task Scheduler (highest privileges, no UAC prompt at logon).
+/// Manages elevated autostart via Windows Task Scheduler (highest privileges, interactive logon, no UAC prompt).
 /// </summary>
 public static class StartupTaskService
 {
@@ -33,20 +33,39 @@ public static class StartupTaskService
             return;
         }
 
-        string exePath = Process.GetCurrentProcess().MainModule?.FileName
+        string exePath = Environment.ProcessPath
             ?? throw new InvalidOperationException("Unable to determine executable path.");
+        string currentUser = WindowsIdentity.GetCurrent().Name;
 
         TaskDefinition td = ts.NewTask();
         td.RegistrationInfo.Description = "Starts NiteMetrics lightweight hardware & ETW FPS monitor at logon.";
+        td.RegistrationInfo.Author = currentUser;
+
+        td.Principal.UserId = currentUser;
+        td.Principal.LogonType = TaskLogonType.InteractiveToken;
         td.Principal.RunLevel = TaskRunLevel.Highest;
+
+        td.Settings.Enabled = true;
         td.Settings.DisallowStartIfOnBatteries = false;
         td.Settings.StopIfGoingOnBatteries = false;
         td.Settings.ExecutionTimeLimit = TimeSpan.Zero;
         td.Settings.MultipleInstances = TaskInstancesPolicy.IgnoreNew;
+        td.Settings.Priority = System.Diagnostics.ProcessPriorityClass.Normal;
 
-        td.Triggers.Add(new LogonTrigger { UserId = Environment.UserName });
+        td.Triggers.Add(new LogonTrigger
+        {
+            UserId = currentUser,
+            Delay = TimeSpan.FromSeconds(5)
+        });
+
         td.Actions.Add(new ExecAction(exePath, "--minimized", Path.GetDirectoryName(exePath)));
 
-        ts.RootFolder.RegisterTaskDefinition(TaskName, td);
+        ts.RootFolder.RegisterTaskDefinition(
+            TaskName,
+            td,
+            TaskCreation.CreateOrUpdate,
+            currentUser,
+            null,
+            TaskLogonType.InteractiveToken);
     }
 }

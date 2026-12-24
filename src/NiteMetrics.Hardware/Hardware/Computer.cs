@@ -10,24 +10,10 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.ExceptionServices;
-using LibreHardwareMonitor.Hardware.Battery;
-using LibreHardwareMonitor.Hardware.Controller.AeroCool;
-using LibreHardwareMonitor.Hardware.Controller.AquaComputer;
-using LibreHardwareMonitor.Hardware.Controller.Arctic;
-using LibreHardwareMonitor.Hardware.Controller.Heatmaster;
-using LibreHardwareMonitor.Hardware.Controller.MSI;
-using LibreHardwareMonitor.Hardware.Controller.Nzxt;
-using LibreHardwareMonitor.Hardware.Controller.Razer;
-using LibreHardwareMonitor.Hardware.Controller.TBalancer;
 using LibreHardwareMonitor.Hardware.Cpu;
 using LibreHardwareMonitor.Hardware.Gpu;
 using LibreHardwareMonitor.Hardware.Memory;
 using LibreHardwareMonitor.Hardware.Motherboard;
-using LibreHardwareMonitor.Hardware.Network;
-using LibreHardwareMonitor.Hardware.PowerMonitor;
-using LibreHardwareMonitor.Hardware.Psu.Corsair;
-using LibreHardwareMonitor.Hardware.Psu.Msi;
-using LibreHardwareMonitor.Hardware.Storage;
 using LibreHardwareMonitor.KernelDriver;
 
 namespace LibreHardwareMonitor.Hardware;
@@ -523,31 +509,12 @@ public class Computer : IComputer
 
                 break;
             case HardwareCategoryKind.PowerMonitor:
-                yield return new PowerMonitorGroup(_settings);
-                break;
             case HardwareCategoryKind.Controller:
-                yield return new TBalancerGroup(_settings);
-                yield return new HeatmasterGroup(_settings);
-                yield return new AquaComputerGroup(_settings);
-                yield return new AeroCoolGroup(_settings);
-                yield return new NzxtGroup(_settings);
-                yield return new RazerGroup(_settings);
-                yield return new ArcticGroup(_settings);
-                yield return new MsiGroup(_settings);
-                break;
             case HardwareCategoryKind.Storage:
-                yield return new StorageGroup(_settings);
-                break;
             case HardwareCategoryKind.Network:
-                yield return new NetworkGroup(_settings);
-                break;
             case HardwareCategoryKind.Psu:
-                yield return new CorsairPsuGroup(_settings);
-                yield return new MsiPsuGroup(_settings);
-                break;
             case HardwareCategoryKind.Battery:
-                yield return new BatteryGroup(_settings);
-                break;
+                yield break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(kind));
         }

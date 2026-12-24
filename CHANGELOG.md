@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Unit test suite (`NiteMetrics.Tests`) verifying Shared Memory seqlock round-trips and JSON settings persistence.
 - Portable single-file release build script (`build-dist.ps1`) producing a self-contained `dist/NiteMetrics.exe` with embedded Windows application icon (`Resources/icon.ico`).
 - One-click **PawnIO Auto-Install** on the `PawnIO: Not Installed` status badge with confirmation prompt, Authenticode signature verification in `%ProgramData%\NiteMetrics\Installer`, and live hardware re-initialization without restarting.
+- Windows Setup Installer (`installer/NiteMetrics.iss`, Inno Setup 6) installing to `Program Files\NiteMetrics`, registering elevated Task Scheduler autostart (no UAC prompt), and cleaning up on uninstall.
 
 ### Changed
 - **Drastic RAM & .NET 10 Runtime Optimizations**:
@@ -25,6 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Enabled `.NET 10` Workstation GC (`RetainVMGarbageCollection=false`, 64 MB `GarbageCollectionHeapHardLimit`), `TieredPGO=true`, and `PublishReadyToRun=true` (pre-JITted native code in `build-dist.ps1`).
   - Fixed GDI HICON handle leak in tray icon creation (`DestroyIcon`).
 - Fixed RAM telemetry selecting `Virtual Memory` (`/vram`) instead of physical `Total Memory` (`/ram`) and converted byte-based `SensorType.Data` readings to GiB.
+- Fixed Windows Task Scheduler autostart registration (`DOMAIN\Username` principal, `TaskLogonType.InteractiveToken`, `Enabled = true`, `Environment.ProcessPath`, 5s logon delay).
+
+### Removed
+- Stripped 65+ unused/legacy files from `NiteMetrics.Hardware`: removed `Battery`, `Controller` (AeroCool/AquaComputer/Arctic/Heatmaster/MSI/NZXT/Razer/TBalancer), `Network`, `PowerMonitor`, `Psu`, `Storage`, Linux-only (`MemoryLinux`, `LMSensors`, `LibC`, `LinuxDkmsDriverInstaller`), `Ftd2xx`, and `#if NETFRAMEWORK` branches.
+- Removed 3 unused NuGet dependencies (`HidSharp`, `System.IO.Ports`, `BlackSharp.Hardware.Storage`) and made `OperatingSystem` compile-time constants (`IsUnix = false`, `Is64Bit = true`) for `.NET 10` JIT/R2R dead-code elimination plus `BitOperations.TrailingZeroCount` in `ProcessorTarget`.
 
 ### Security
 - Replaced `PAGE_EXECUTE_READWRITE` (RWX) CPUID shellcode in `OpCode.cs` with native `System.Runtime.Intrinsics.X86.X86Base.CpuId` and strict W^X (`PAGE_READWRITE` → `PAGE_EXECUTE_READ`) protection for `RDTSC`.

@@ -19,7 +19,6 @@ namespace LibreHardwareMonitor.Hardware.Motherboard;
 /// </summary>
 public class Motherboard : IHardware
 {
-    private readonly LMSensors _lmSensors;
     private readonly LpcIO _lpcIO;
     private readonly string _name;
     private readonly ISettings _settings;
@@ -61,16 +60,8 @@ public class Motherboard : IHardware
 
         _customName = settings.GetValue(new Identifier(Identifier, "name").ToString(), _name);
 
-        if (OperatingSystem.IsUnix)
-        {
-            _lmSensors = new LMSensors();
-            superIO = _lmSensors.SuperIO;
-        }
-        else
-        {
-            _lpcIO = new LpcIO(this);
-            superIO = _lpcIO.SuperIO;
-        }
+        _lpcIO = new LpcIO(this);
+        superIO = _lpcIO.SuperIO;
 
 
         EmbeddedController embeddedController = EmbeddedController.Create(Model, settings);
@@ -213,7 +204,6 @@ public class Motherboard : IHardware
                 hardware.Close();
         }
 
-        _lmSensors?.Close();
         _lpcIO?.Close();
     }
 }

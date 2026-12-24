@@ -31,13 +31,6 @@ internal sealed class VirtualMemory : Hardware
 
     public override void Update()
     {
-        if (Software.OperatingSystem.IsUnix)
-        {
-            MemoryLinux.Update(this);
-        }
-        else
-        {
-            MemoryWindows.Update(this);
-        }
+        MemoryWindows.Update(this);
     }
 }

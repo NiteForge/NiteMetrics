@@ -1,0 +1,9 @@
+<Project>
+  <PropertyGroup>
+    <Version>1.0.0</Version>
+    <Authors>gOOvER</Authors>
+    <Company>gOOvER</Company>
+    <Copyright>Copyright (C) gOOvER and Contributors</Copyright>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+</Project>

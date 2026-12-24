@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore NiteMetrics.sln
+
+      - name: Security Vulnerability Audit
+        run: dotnet list NiteMetrics.sln package --vulnerable --include-transitive
+
+      - name: Build
+        run: dotnet build NiteMetrics.sln -c Release -p:Platform=x64 --no-restore
+
+      - name: Test
+        run: dotnet test NiteMetrics.sln -c Release -p:Platform=x64 --no-build --verbosity normal

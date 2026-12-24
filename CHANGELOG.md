@@ -1,0 +1,27 @@
+# Changelog
+
+All notable changes to **NiteMetrics** are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+- Initial `.NET 10` (`net10.0-windows`, `x64`) solution with `NiteMetrics.Hardware`, `NiteMetrics.Core`, `NiteMetrics.App`, and `NiteMetrics.Tests`.
+- Hardened, lightweight hardware sensor library forked from LibreHardwareMonitor (`v0.9.6`) stripped of legacy WinForms, `Aga.Controls`, HTTP server, and unmaintained dependencies.
+- Anti-cheat-safe **ETW Framerate Tracker** (`EtwFpsTracker`) using `Microsoft.Diagnostics.Tracing.TraceEvent` (`DXGI` / `D3D9` / `DxgKrnl` Present events) with zero DLL injection — computes live FPS, **1% Low**, **0.1% Low**, and frametime for the active game process.
+- Zero-copy **Shared Memory IPC** (`NiteMetricsSharedMemory_v1`) using a lock-free seqlock and explicit read-only DACL for Authenticated Users so non-elevated Playnite plugins can read telemetry seamlessly.
+- Lightweight WPF System-Tray application with Modern Dark-Gold UI, live telemetry cards, status badges (ETW, PawnIO, Shared Memory), configurable polling interval, hardware module toggles, sensor override dropdowns, and Windows Task Scheduler autostart (no UAC prompt at logon).
+- Unit test suite (`NiteMetrics.Tests`) verifying Shared Memory seqlock round-trips and JSON settings persistence.
+
+### Security
+- Replaced `PAGE_EXECUTE_READWRITE` (RWX) CPUID shellcode in `OpCode.cs` with native `System.Runtime.Intrinsics.X86.X86Base.CpuId` and strict W^X (`PAGE_READWRITE` → `PAGE_EXECUTE_READ`) protection for `RDTSC`.
+- Added 1 MiB decompression safety cap in `Sensor.cs` when loading persisted sensor data.
+- Removed legacy HTTP listener, Basic Auth, and XML config loading in favor of local JSON settings and DACL-protected Shared Memory.
+
+### Fixed
+- Fixed 7 D3DKMT kernel adapter handle leaks in `D3DDisplayDevice.cs` and eliminated per-tick `Marshal.AllocHGlobal` calls.
+- Implemented `IDisposable` and safe handle reference counting (`DangerousAddRef`/`DangerousRelease`) in `PawnIo.cs`, plus zero-allocation `stackalloc` IOCTL buffers.
+- Eliminated per-tick unmanaged and managed array allocations in `CpuLoad.cs`.
+- Changed default `Sensor.ValuesTimeWindow` to `TimeSpan.Zero` and replaced `List.RemoveAt(0)` with a thread-safe `Queue<SensorValue>` to prevent 24-hour background RAM growth and collection modification races.

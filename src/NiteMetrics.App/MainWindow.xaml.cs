@@ -1,0 +1,220 @@
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using LibreHardwareMonitor.Hardware;
+using NiteMetrics.App.Services;
+using NiteMetrics.Core.Settings;
+using NiteMetrics.Core.Telemetry;
+using Color = System.Windows.Media.Color;
+
+namespace NiteMetrics.App;
+
+public partial class MainWindow : Window
+{
+    private sealed record SensorChoice(string Id, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
+    private readonly TelemetryEngine _engine;
+    private readonly NiteMetricsSettings _settings;
+    private bool _allowClose;
+
+    public MainWindow(TelemetryEngine engine, NiteMetricsSettings settings)
+    {
+        InitializeComponent();
+        _engine = engine;
+        _settings = settings;
+
+        LoadSettingsToUi();
+        PopulateSensorCombos();
+
+        _engine.SnapshotUpdated += OnSnapshotUpdated;
+        if (_engine.Latest is { } latest)
+            UpdateUi(latest);
+    }
+
+    public void ForceClose()
+    {
+        _allowClose = true;
+        Close();
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (!_allowClose)
+        {
+            e.Cancel = true;
+            Hide();
+            return;
+        }
+
+        _engine.SnapshotUpdated -= OnSnapshotUpdated;
+        base.OnClosing(e);
+    }
+
+    private void LoadSettingsToUi()
+    {
+        SelectPollingInterval(_settings.PollingIntervalMs);
+        StartMinimizedCheck.IsChecked = _settings.StartMinimized;
+        AutoStartCheck.IsChecked = StartupTaskService.IsEnabled() || _settings.AutoStartWithWindows;
+        EnableEtwFpsCheck.IsChecked = _settings.EnableEtwFps;
+        EnableCpuCheck.IsChecked = _settings.EnableCpu;
+        EnableGpuCheck.IsChecked = _settings.EnableGpu;
+        EnableMemoryCheck.IsChecked = _settings.EnableMemory;
+        EnableMotherboardCheck.IsChecked = _settings.EnableMotherboard;
+    }
+
+    private void SelectPollingInterval(int ms)
+    {
+        foreach (ComboBoxItem item in PollingIntervalCombo.Items)
+        {
+            if (int.TryParse(item.Tag?.ToString(), out int tagMs) && tagMs == ms)
+            {
+                PollingIntervalCombo.SelectedItem = item;
+                return;
+            }
+        }
+
+        PollingIntervalCombo.SelectedIndex = 2; // 1000 ms default
+    }
+
+    private void PopulateSensorCombos()
+    {
+        IReadOnlyList<SensorOption> all = _engine.GetAvailableSensors();
+
+        BindCombo(CpuUsageSensorCombo, all, SensorType.Load, _settings.CpuUsageSensorId);
+        BindCombo(CpuTempSensorCombo, all, SensorType.Temperature, _settings.CpuTempSensorId);
+        BindCombo(CpuPowerSensorCombo, all, SensorType.Power, _settings.CpuPowerSensorId);
+        BindCombo(GpuUsageSensorCombo, all, SensorType.Load, _settings.GpuUsageSensorId);
+        BindCombo(GpuTempSensorCombo, all, SensorType.Temperature, _settings.GpuTempSensorId);
+        BindCombo(GpuPowerSensorCombo, all, SensorType.Power, _settings.GpuPowerSensorId);
+        BindCombo(RamUsageSensorCombo, all, SensorType.Load, _settings.RamUsageSensorId);
+    }
+
+    private static void BindCombo(System.Windows.Controls.ComboBox combo, IReadOnlyList<SensorOption> all, SensorType type, string? selectedId)
+    {
+        var items = new List<SensorChoice> { new(string.Empty, "Automatic") };
+        foreach (SensorOption s in all.Where(x => x.SensorType == type))
+            items.Add(new SensorChoice(s.Identifier, s.DisplayName));
+
+        combo.ItemsSource = items;
+        SensorChoice? match = items.FirstOrDefault(x => string.Equals(x.Id, selectedId ?? string.Empty, StringComparison.OrdinalIgnoreCase));
+        combo.SelectedItem = match ?? items[0];
+    }
+
+    private void OnSnapshotUpdated(LiveTelemetryView view)
+    {
+        if (!IsVisible)
+            return;
+
+        Dispatcher.BeginInvoke(() => UpdateUi(view));
+    }
+
+    private void UpdateUi(LiveTelemetryView view)
+    {
+        var hw = view.Hardware;
+        var fps = view.Fps;
+
+        // Status badges
+        SetBadge(EtwBadge, EtwStatusText, fps.IsEtwActive, fps.IsEtwActive ? "ETW FPS: Active" : "ETW FPS: Inactive");
+        SetBadge(DriverBadge, DriverStatusText, hw.IsDriverActive, hw.IsDriverActive ? "PawnIO: Active" : "PawnIO: Not Installed");
+
+        // FPS
+        FpsValueText.Text = fps.Fps.HasValue ? $"{Math.Round(fps.Fps.Value):0} FPS" : "—";
+        string low1 = fps.Fps1PercentLow.HasValue ? $"{Math.Round(fps.Fps1PercentLow.Value):0}" : "—";
+        string low01 = fps.Fps0Point1PercentLow.HasValue ? $"{Math.Round(fps.Fps0Point1PercentLow.Value):0}" : "—";
+        FpsLowsText.Text = $"1% Low: {low1} | 0.1%: {low01}";
+        TrackedProcessText.Text = string.IsNullOrEmpty(fps.TrackedProcessName)
+            ? "Process: Waiting for game..."
+            : $"Process: {fps.TrackedProcessName} (PID {fps.TrackedProcessId})";
+
+        // GPU
+        GpuUsageText.Text = hw.GpuUsage.HasValue ? $"{Math.Round(hw.GpuUsage.Value):0} %" : "—";
+        string gTemp = hw.GpuTemperature.HasValue ? $"{Math.Round(hw.GpuTemperature.Value):0} °C" : "—";
+        string gPwr = hw.GpuPower.HasValue ? $"{Math.Round(hw.GpuPower.Value):0} W" : "—";
+        GpuTempPowerText.Text = $"Temp: {gTemp} | Power: {gPwr}";
+        GpuNameText.Text = string.IsNullOrEmpty(hw.GpuName) ? "No GPU detected" : hw.GpuName;
+
+        // CPU
+        CpuUsageText.Text = hw.CpuUsage.HasValue ? $"{Math.Round(hw.CpuUsage.Value):0} %" : "—";
+        string cTemp = hw.CpuTemperature.HasValue ? $"{Math.Round(hw.CpuTemperature.Value):0} °C" : "—";
+        string cPwr = hw.CpuPower.HasValue ? $"{Math.Round(hw.CpuPower.Value):0} W" : "—";
+        CpuTempPowerText.Text = $"Temp: {cTemp} | Power: {cPwr}";
+        CpuNameText.Text = string.IsNullOrEmpty(hw.CpuName) ? "No CPU detected" : hw.CpuName;
+
+        // RAM
+        RamUsageText.Text = hw.RamUsage.HasValue ? $"{Math.Round(hw.RamUsage.Value):0} %" : "—";
+        RamDetailText.Text = (hw.RamUsedGb.HasValue && hw.RamTotalGb.HasValue)
+            ? $"Used: {hw.RamUsedGb.Value:0.0} / {hw.RamTotalGb.Value:0.0} GB"
+            : "Used: —";
+    }
+
+    private static void SetBadge(Border badge, TextBlock text, bool active, string label)
+    {
+        text.Text = label;
+        if (active)
+        {
+            badge.Background = new SolidColorBrush(Color.FromRgb(20, 51, 42));
+            text.Foreground = new SolidColorBrush(Color.FromRgb(52, 211, 153));
+        }
+        else
+        {
+            badge.Background = new SolidColorBrush(Color.FromRgb(56, 30, 34));
+            text.Foreground = new SolidColorBrush(Color.FromRgb(248, 113, 113));
+        }
+    }
+
+    private void RefreshSensorsButton_Click(object sender, RoutedEventArgs e)
+    {
+        PopulateSensorCombos();
+        FooterStatusText.Text = "Sensor list refreshed.";
+    }
+
+    private void MinimizeToTray_Click(object sender, RoutedEventArgs e) => Hide();
+
+    private void SaveAndApply_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (PollingIntervalCombo.SelectedItem is ComboBoxItem item &&
+                int.TryParse(item.Tag?.ToString(), out int intervalMs))
+            {
+                _settings.PollingIntervalMs = intervalMs;
+            }
+
+            _settings.StartMinimized = StartMinimizedCheck.IsChecked == true;
+            _settings.AutoStartWithWindows = AutoStartCheck.IsChecked == true;
+            _settings.EnableEtwFps = EnableEtwFpsCheck.IsChecked == true;
+            _settings.EnableCpu = EnableCpuCheck.IsChecked == true;
+            _settings.EnableGpu = EnableGpuCheck.IsChecked == true;
+            _settings.EnableMemory = EnableMemoryCheck.IsChecked == true;
+            _settings.EnableMotherboard = EnableMotherboardCheck.IsChecked == true;
+
+            _settings.CpuUsageSensorId = GetSelectedSensorId(CpuUsageSensorCombo);
+            _settings.CpuTempSensorId = GetSelectedSensorId(CpuTempSensorCombo);
+            _settings.CpuPowerSensorId = GetSelectedSensorId(CpuPowerSensorCombo);
+            _settings.GpuUsageSensorId = GetSelectedSensorId(GpuUsageSensorCombo);
+            _settings.GpuTempSensorId = GetSelectedSensorId(GpuTempSensorCombo);
+            _settings.GpuPowerSensorId = GetSelectedSensorId(GpuPowerSensorCombo);
+            _settings.RamUsageSensorId = GetSelectedSensorId(RamUsageSensorCombo);
+
+            _settings.Save();
+            _engine.ApplySettings(_settings);
+            StartupTaskService.SetEnabled(_settings.AutoStartWithWindows);
+
+            FooterStatusText.Text = $"Saved & applied at {DateTime.Now:HH:mm:ss}.";
+        }
+        catch (Exception ex)
+        {
+            FooterStatusText.Text = $"Failed to save: {ex.Message}";
+        }
+    }
+
+    private static string? GetSelectedSensorId(System.Windows.Controls.ComboBox combo)
+    {
+        string? id = (combo.SelectedItem as SensorChoice)?.Id;
+        return string.IsNullOrWhiteSpace(id) ? null : id;
+    }
+}

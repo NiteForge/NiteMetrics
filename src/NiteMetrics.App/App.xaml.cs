@@ -35,8 +35,9 @@ public partial class App : System.Windows.Application
 
         _settings = NiteMetricsSettings.Load();
         _engine = new TelemetryEngine(_settings);
-        _engine.Start();
 
+        // Initialize Tray, Hotkey, OSD, and MainWindow immediately (<200ms) while
+        // hardware & ETW initialization runs asynchronously in the background.
         InitializeTrayIcon();
 
         _hotkeyService = new GlobalHotkeyService(() => Dispatcher.BeginInvoke(ToggleOsd));
@@ -47,10 +48,13 @@ public partial class App : System.Windows.Application
         {
             ShowMainWindow();
         }
-        else
+
+        _ = Task.Run(() =>
         {
-            TrimMemory();
-        }
+            _engine.Start();
+            if (startMinimized)
+                TrimMemory();
+        });
 
         if (_settings.CheckForUpdatesOnStartup)
         {

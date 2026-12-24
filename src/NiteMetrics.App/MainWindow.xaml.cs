@@ -33,17 +33,32 @@ public partial class MainWindow : Window
         PopulateSensorCombos();
 
         _engine.SnapshotUpdated += OnSnapshotUpdated;
+        _engine.HardwareInitialized += OnHardwareInitialized;
         if (_engine.Latest is { } latest)
             UpdateUi(latest);
 
         if (App.LatestUpdateResult is { UpdateAvailable: true } pendingUpdate)
             ApplyUpdateBadge(pendingUpdate);
+
+        // Sync actual Task Scheduler state off the UI thread to avoid COM startup delay.
+        _ = Task.Run(() =>
+        {
+            bool taskEnabled = StartupTaskService.IsEnabled();
+            if (taskEnabled != _settings.AutoStartWithWindows)
+                Dispatcher.BeginInvoke(() => AutoStartCheck.IsChecked = taskEnabled);
+        });
+    }
+
+    private void OnHardwareInitialized()
+    {
+        Dispatcher.BeginInvoke(PopulateSensorCombos);
     }
 
     protected override void OnClosing(CancelEventArgs e)
     {
         // Actually close & release the WPF visual tree to free UI RAM while staying alive in the system tray.
         _engine.SnapshotUpdated -= OnSnapshotUpdated;
+        _engine.HardwareInitialized -= OnHardwareInitialized;
         base.OnClosing(e);
     }
 
@@ -51,7 +66,7 @@ public partial class MainWindow : Window
     {
         SelectPollingInterval(_settings.PollingIntervalMs);
         StartMinimizedCheck.IsChecked = _settings.StartMinimized;
-        AutoStartCheck.IsChecked = StartupTaskService.IsEnabled() || _settings.AutoStartWithWindows;
+        AutoStartCheck.IsChecked = _settings.AutoStartWithWindows;
         CheckUpdatesCheck.IsChecked = _settings.CheckForUpdatesOnStartup;
         AutoInstallUpdatesCheck.IsChecked = _settings.AutoInstallUpdates;
         EnableEtwFpsCheck.IsChecked = _settings.EnableEtwFps;

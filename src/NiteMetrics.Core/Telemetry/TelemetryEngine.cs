@@ -30,6 +30,7 @@ public sealed class TelemetryEngine : IDisposable
     }
 
     public event Action<LiveTelemetryView>? SnapshotUpdated;
+    public event Action? HardwareInitialized;
 
     public LiveTelemetryView? Latest { get; private set; }
 
@@ -48,6 +49,7 @@ public sealed class TelemetryEngine : IDisposable
                 return;
 
             _sampler.Open(_settings);
+            HardwareInitialized?.Invoke();
 
             if (_settings.EnableEtwFps)
                 _fpsTracker.Start();

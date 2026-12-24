@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Cached resolved `ISensor` references in `HardwareSampler` (zero per-tick LINQ/string allocations), replaced `Task.Delay` loop with `.NET` `PeriodicTimer`, switched `IgnoredProcesses` to `FrozenSet<string>`, and migrated P/Invokes to `.NET 10` source-generated `[LibraryImport]`.
   - Enabled `.NET 10` Workstation GC (`RetainVMGarbageCollection=false`, 64 MB `GarbageCollectionHeapHardLimit`), `TieredPGO=true`, and `PublishReadyToRun=true` (pre-JITted native code in `build-dist.ps1`).
   - Fixed GDI HICON handle leak in tray icon creation (`DestroyIcon`).
+- Fixed RAM telemetry selecting `Virtual Memory` (`/vram`) instead of physical `Total Memory` (`/ram`) and converted byte-based `SensorType.Data` readings to GiB.
 
 ### Security
 - Replaced `PAGE_EXECUTE_READWRITE` (RWX) CPUID shellcode in `OpCode.cs` with native `System.Runtime.Intrinsics.X86.X86Base.CpuId` and strict W^X (`PAGE_READWRITE` → `PAGE_EXECUTE_READ`) protection for `RDTSC`.

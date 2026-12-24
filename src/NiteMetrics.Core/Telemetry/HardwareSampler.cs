@@ -123,7 +123,9 @@ public sealed class HardwareSampler : IDisposable
                 _cpuTemp ??= FindSensor(hw, settings.CpuTempSensorId, SensorType.Temperature, "CPU Package", "Core (Tctl/Tdie)", "Tctl/Tdie", "Core Average");
                 _cpuPower ??= FindSensor(hw, settings.CpuPowerSensorId, SensorType.Power, "CPU Package", "Package", "CPU PPT");
             }
-            else if (hw.HardwareType == HardwareType.Memory)
+            else if (hw.HardwareType == HardwareType.Memory &&
+                     !hw.Identifier.ToString().Equals("/vram", StringComparison.OrdinalIgnoreCase) &&
+                     !hw.Name.Contains("Virtual", StringComparison.OrdinalIgnoreCase))
             {
                 _ramUsage ??= FindSensor(hw, settings.RamUsageSensorId, SensorType.Load, "Memory");
                 _ramUsedGb ??= FindSensor(hw, null, SensorType.Data, "Memory Used");
@@ -189,8 +191,8 @@ public sealed class HardwareSampler : IDisposable
             for (int i = 0; i < tracked.Length; i++)
                 tracked[i].Update();
 
-            float? ramUsedGb = Sanitize(_ramUsedGb?.Value);
-            float? ramAvailGb = Sanitize(_ramAvailableGb?.Value);
+            float? ramUsedGb = ToGigabytes(Sanitize(_ramUsedGb?.Value));
+            float? ramAvailGb = ToGigabytes(Sanitize(_ramAvailableGb?.Value));
             float? ramTotalGb = (ramUsedGb.HasValue && ramAvailGb.HasValue) ? ramUsedGb.Value + ramAvailGb.Value : null;
 
             return new HardwareSample(
@@ -293,6 +295,16 @@ public sealed class HardwareSampler : IDisposable
 
     private static float? Sanitize(float? value) =>
         value.HasValue && !float.IsNaN(value.Value) && !float.IsInfinity(value.Value) ? value.Value : null;
+
+    private static float? ToGigabytes(float? value)
+    {
+        if (!value.HasValue)
+            return null;
+
+        // Upstream LibreHardwareMonitorLib 0.9.6 reports Memory Used/Available in bytes.
+        const float BytesPerGiB = 1024f * 1024f * 1024f;
+        return value.Value > 1_000_000f ? value.Value / BytesPerGiB : value.Value;
+    }
 
     private void CloseInternal()
     {

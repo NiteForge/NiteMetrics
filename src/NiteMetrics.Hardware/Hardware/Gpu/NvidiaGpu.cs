@@ -621,7 +621,9 @@ internal sealed class NvidiaGpu : GenericGpu
     {
         try
         {
-            if (_d3dDeviceId != null && D3DDisplayDevice.GetDeviceInfoByIdentifier(_d3dDeviceId, out D3DDisplayDevice.D3DDeviceInfo deviceInfo))
+            bool lowLatency = HardwarePollingOptions.LowLatencyGamingMode;
+
+            if (!lowLatency && _d3dDeviceId != null && D3DDisplayDevice.GetDeviceInfoByIdentifier(_d3dDeviceId, out D3DDisplayDevice.D3DDeviceInfo deviceInfo))
             {
                 _gpuDedicatedMemoryUsage.Value = 1f * deviceInfo.GpuDedicatedUsed;
                 _gpuSharedMemoryUsage.Value = 1f * deviceInfo.GpuSharedUsed;
@@ -716,10 +718,12 @@ internal sealed class NvidiaGpu : GenericGpu
             if (_isBlackwell && _temperatures is { Length: > 0 })
                 _temperatures[0].Value = coreTemperature;
 
-            UpdateHotSpotTemperatures();
-            UpdateMemoryTemperatures();
+            if (!lowLatency)
+            {
+                UpdateHotSpotTemperatures();
+                UpdateMemoryTemperatures();
 
-            if (_clocks is { Length: > 0 })
+                if (_clocks is { Length: > 0 })
             {
                 NvApi.NvGpuClockFrequencies clockFrequencies = GetClockFrequencies(out status);
                 if (status == NvApi.NvStatus.OK)
@@ -779,6 +783,7 @@ internal sealed class NvidiaGpu : GenericGpu
                     }
                 }
             }
+            }
 
             if (_loads is { Length: > 0 })
             {
@@ -807,7 +812,7 @@ internal sealed class NvidiaGpu : GenericGpu
                 }
             }
 
-            if (_powers is { Length: > 0 })
+            if (HardwarePollingOptions.EnableGpuPowerPolling && _powers is { Length: > 0 })
             {
                 NvApi.NvPowerTopology powerTopology = GetPowerTopology(out status);
                 if (status == NvApi.NvStatus.OK && powerTopology.Count > 0)
@@ -820,7 +825,7 @@ internal sealed class NvidiaGpu : GenericGpu
                 }
             }
 
-            if (_coreVoltage != null)
+            if (!lowLatency && _coreVoltage != null)
             {
                 var voltageSensor = GetVoltRailsStatus(out status);
                 if (status == NvApi.NvStatus.OK)
@@ -831,7 +836,7 @@ internal sealed class NvidiaGpu : GenericGpu
                 }
             }
 
-            if (NvApi.NvAPI_GPU_GetMemoryInfoEx != null || _displayHandle != null)
+            if (!lowLatency && (NvApi.NvAPI_GPU_GetMemoryInfoEx != null || _displayHandle != null))
             {
                 ulong free = 0;
                 ulong total = 0;
@@ -874,16 +879,24 @@ internal sealed class NvidiaGpu : GenericGpu
             uint? rx = null;
             uint? tx = null;
 
-            lock (NvidiaML.SyncRoot)
+            if (HardwarePollingOptions.EnableGpuPowerPolling || !lowLatency)
             {
-                NvidiaML.NvmlDevice? nvmlDevice = GetNvmlDevice();
-
-                if (nvmlDevice.HasValue)
+                lock (NvidiaML.SyncRoot)
                 {
-                    powerUsage = NvidiaML.NvmlDeviceGetPowerUsage(nvmlDevice.Value);
+                    NvidiaML.NvmlDevice? nvmlDevice = GetNvmlDevice();
 
-                    rx = NvidiaML.NvmlDeviceGetPcieThroughput(nvmlDevice.Value, NvidiaML.NvmlPcieUtilCounter.RxBytes);
-                    tx = NvidiaML.NvmlDeviceGetPcieThroughput(nvmlDevice.Value, NvidiaML.NvmlPcieUtilCounter.TxBytes);
+                    if (nvmlDevice.HasValue)
+                    {
+                        if (HardwarePollingOptions.EnableGpuPowerPolling)
+                            powerUsage = NvidiaML.NvmlDeviceGetPowerUsage(nvmlDevice.Value);
+
+                        // Skip 20ms+20ms blocking NVML PCIe throughput sampling in Low-Latency Gaming Mode!
+                        if (!lowLatency)
+                        {
+                            rx = NvidiaML.NvmlDeviceGetPcieThroughput(nvmlDevice.Value, NvidiaML.NvmlPcieUtilCounter.RxBytes);
+                            tx = NvidiaML.NvmlDeviceGetPcieThroughput(nvmlDevice.Value, NvidiaML.NvmlPcieUtilCounter.TxBytes);
+                        }
+                    }
                 }
             }
 
@@ -892,34 +905,37 @@ internal sealed class NvidiaGpu : GenericGpu
             if (powerUsage.HasValue)
                 ActivateSensor(_powerUsage);
 
-            // In MB/s, throughput sensors are passed as in KB/s.
-            _pcieThroughputRx.Value = rx * 1024;
-            if (rx.HasValue)
-                ActivateSensor(_pcieThroughputRx);
-
-            _pcieThroughputTx.Value = tx * 1024;
-            if (tx.HasValue)
-                ActivateSensor(_pcieThroughputTx);
-
-            // Astral specific
-            if (_12VHPwrPinCurrentSensors is { Length: > 0 } && TryReadAstral12VHPwrPinSensors(out ushort[] pinSensorValues))
+            if (!lowLatency)
             {
-                float connectorCurrent = 0;
-                float connectorPower = 0;
-                for (int i = 0; i < 6; i++)
+                // In MB/s, throughput sensors are passed as in KB/s.
+                _pcieThroughputRx.Value = rx * 1024;
+                if (rx.HasValue)
+                    ActivateSensor(_pcieThroughputRx);
+
+                _pcieThroughputTx.Value = tx * 1024;
+                if (tx.HasValue)
+                    ActivateSensor(_pcieThroughputTx);
+
+                // Astral specific
+                if (_12VHPwrPinCurrentSensors is { Length: > 0 } && TryReadAstral12VHPwrPinSensors(out ushort[] pinSensorValues))
                 {
-                    float current = pinSensorValues[i * 2] / 1000f;
-                    float voltage = pinSensorValues[i * 2 + 1] / 1000f;
-                    _12VHPwrPinVoltageSensors[i].Value = voltage;
-                    _12VHPwrPinCurrentSensors[i].Value = current;
-                    _12VHPwrPinPowerSensors[i].Value = voltage * current;
+                    float connectorCurrent = 0;
+                    float connectorPower = 0;
+                    for (int i = 0; i < 6; i++)
+                    {
+                        float current = pinSensorValues[i * 2] / 1000f;
+                        float voltage = pinSensorValues[i * 2 + 1] / 1000f;
+                        _12VHPwrPinVoltageSensors[i].Value = voltage;
+                        _12VHPwrPinCurrentSensors[i].Value = current;
+                        _12VHPwrPinPowerSensors[i].Value = voltage * current;
 
-                    connectorCurrent += current;
-                    connectorPower += voltage * current;
+                        connectorCurrent += current;
+                        connectorPower += voltage * current;
+                    }
+
+                    _12VHPwrConnectorCurrentSensor.Value = connectorCurrent;
+                    _12VHPwrConnectorPowerSensor.Value = connectorPower;
                 }
-
-                _12VHPwrConnectorCurrentSensor.Value = connectorCurrent;
-                _12VHPwrConnectorPowerSensor.Value = connectorPower;
             }
         }
         catch (Exception e)

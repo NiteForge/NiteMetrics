@@ -159,6 +159,8 @@
                         <CheckBox x:Name="EnableGpuCheck" Content="GPU Sensors (Usage, Temp, Power)" />
                         <CheckBox x:Name="EnableMemoryCheck" Content="Memory (RAM) Sensors" />
                         <CheckBox x:Name="EnableMotherboardCheck" Content="Motherboard / SuperIO Sensors (optional)" />
+                        <CheckBox x:Name="LowLatencyModeCheck" Content="Low-Latency Gaming Mode (skip SMU, D3DKMT &amp; PCIe polls)" />
+                        <CheckBox x:Name="GpuPowerPollingCheck" Content="GPU Power Polling (W) — disable if driver micro-stutters" />
                     </StackPanel>
                 </Border>
             </Grid>

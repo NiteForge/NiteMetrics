@@ -37,6 +37,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Replaced `Microsoft.Diagnostics.Tracing.TraceEvent` (and `Dia2Lib.dll` / `DynamicTraceEventParser`) with a zero-allocation native Windows ETW consumer (`StartTraceW` / `EnableTraceEx2` / `OpenTraceW` / `ProcessTrace`, 512 KB max kernel buffer, `ThreadPriority.BelowNormal`).
   - Rewrote `OsdWindow` to reuse pre-allocated `Run` elements, removed the heavy shader `DropShadowEffect`, and stopped calling `SetWindowPos(HWND_TOPMOST)` on every tick (preventing Windows 11 DWM/MPO freezes).
   - Removed the artificial 64 MB `GarbageCollectionHeapHardLimit` (which caused Gen2 GC thrashing) and `EmptyWorkingSet` page-fault stalls.
+- **Eliminated in-game micro-stutters (`HardwarePollingOptions.LowLatencyGamingMode`)**:
+  - Skipped **40 ms blocking `NvmlDeviceGetPcieThroughput` (RX+TX)**, `D3DKMT` full adapter/node dumps, PawnIO GPU MMIO, and duplicate fan/clock/voltage queries in `NvidiaGpu.Update()`.
+  - Skipped per-core `ThreadAffinity.Set()` + 24× MSR loops and `RyzenSMU.GetPmTable()` in `Amd17Cpu.Update()` while retaining CPU Total Load, Package Temp (`Tctl/Tdie`), and Package Power.
+  - Added UI toggles for **Low-Latency Gaming Mode** (enabled by default) and **GPU Power Polling (W)** in the Settings window.
 
 ### Removed
 - Stripped 65+ unused/legacy files from `NiteMetrics.Hardware`: removed `Battery`, `Controller` (AeroCool/AquaComputer/Arctic/Heatmaster/MSI/NZXT/Razer/TBalancer), `Network`, `PowerMonitor`, `Psu`, `Storage`, Linux-only (`MemoryLinux`, `LMSensors`, `LibC`, `LinuxDkmsDriverInstaller`), `Ftd2xx`, and `#if NETFRAMEWORK` branches.

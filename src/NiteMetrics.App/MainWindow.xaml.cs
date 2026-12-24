@@ -74,6 +74,8 @@ public partial class MainWindow : Window
         EnableGpuCheck.IsChecked = _settings.EnableGpu;
         EnableMemoryCheck.IsChecked = _settings.EnableMemory;
         EnableMotherboardCheck.IsChecked = _settings.EnableMotherboard;
+        LowLatencyModeCheck.IsChecked = _settings.LowLatencyGamingMode;
+        GpuPowerPollingCheck.IsChecked = _settings.EnableGpuPowerPolling;
 
         EnableOsdCheck.IsChecked = _settings.EnableOsd;
         OsdOnlyGameCheck.IsChecked = _settings.OsdOnlyWhenGameActive;
@@ -357,6 +359,8 @@ public partial class MainWindow : Window
             _settings.EnableGpu = EnableGpuCheck.IsChecked == true;
             _settings.EnableMemory = EnableMemoryCheck.IsChecked == true;
             _settings.EnableMotherboard = EnableMotherboardCheck.IsChecked == true;
+            _settings.LowLatencyGamingMode = LowLatencyModeCheck.IsChecked == true;
+            _settings.EnableGpuPowerPolling = GpuPowerPollingCheck.IsChecked == true;
 
             _settings.EnableOsd = EnableOsdCheck.IsChecked == true;
             _settings.OsdOnlyWhenGameActive = OsdOnlyGameCheck.IsChecked == true;

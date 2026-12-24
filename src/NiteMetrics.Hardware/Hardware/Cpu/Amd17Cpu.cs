@@ -91,17 +91,20 @@ internal sealed class Amd17Cpu : AmdCpu
 
         _processor.UpdateSensors();
 
-        foreach (NumaNode node in _processor.Nodes)
+        if (!HardwarePollingOptions.LowLatencyGamingMode)
         {
-            NumaNode.UpdateSensors();
-
-            foreach (Core c in node.Cores)
+            foreach (NumaNode node in _processor.Nodes)
             {
-                c.UpdateSensors();
-            }
-        }
+                NumaNode.UpdateSensors();
 
-        _processor.UpdateVirtualSensor();
+                foreach (Core c in node.Cores)
+                {
+                    c.UpdateSensors();
+                }
+            }
+
+            _processor.UpdateVirtualSensor();
+        }
     }
 
     private class Processor
@@ -438,15 +441,18 @@ internal sealed class Amd17Cpu : AmdCpu
                 _cpu.ActivateSensor(_busClock);
             }
 
-            _pmTable = _cpu._smu.IsPmTableLayoutDefined() ? _cpu._smu.GetPmTable() : [];
-
-            foreach (KeyValuePair<KeyValuePair<uint, RyzenSMU.SmuSensorType>, Sensor> sensor in _smuSensors)
+            if (!HardwarePollingOptions.LowLatencyGamingMode)
             {
-                if (_pmTable.Length > sensor.Key.Key)
+                _pmTable = _cpu._smu.IsPmTableLayoutDefined() ? _cpu._smu.GetPmTable() : [];
+
+                foreach (KeyValuePair<KeyValuePair<uint, RyzenSMU.SmuSensorType>, Sensor> sensor in _smuSensors)
                 {
-                    sensor.Value.Value = _pmTable[sensor.Key.Key] * sensor.Key.Value.Scale;
-                    if (sensor.Value.Value != 0)
-                        _cpu.ActivateSensor(sensor.Value);
+                    if (_pmTable.Length > sensor.Key.Key)
+                    {
+                        sensor.Value.Value = _pmTable[sensor.Key.Key] * sensor.Key.Value.Scale;
+                        if (sensor.Value.Value != 0)
+                            _cpu.ActivateSensor(sensor.Value);
+                    }
                 }
             }
         }

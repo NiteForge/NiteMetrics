@@ -10,6 +10,8 @@ public sealed class NiteMetricsSettings
     public bool EnableMemory { get; set; } = true;
     public bool EnableMotherboard { get; set; } = false;
     public bool EnableEtwFps { get; set; } = true;
+    public bool LowLatencyGamingMode { get; set; } = true;
+    public bool EnableGpuPowerPolling { get; set; } = true;
     public bool StartMinimized { get; set; } = false;
     public bool AutoStartWithWindows { get; set; } = false;
     public bool CheckForUpdatesOnStartup { get; set; } = true;

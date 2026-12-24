@@ -46,6 +46,8 @@ public sealed class HardwareSampler : IDisposable
     {
         lock (_lock)
         {
+            HardwarePollingOptions.LowLatencyGamingMode = settings.LowLatencyGamingMode;
+            HardwarePollingOptions.EnableGpuPowerPolling = settings.EnableGpuPowerPolling;
             CloseInternal();
 
             var computer = new Computer
@@ -81,6 +83,8 @@ public sealed class HardwareSampler : IDisposable
     {
         lock (_lock)
         {
+            HardwarePollingOptions.LowLatencyGamingMode = settings.LowLatencyGamingMode;
+            HardwarePollingOptions.EnableGpuPowerPolling = settings.EnableGpuPowerPolling;
             if (_computer != null)
                 BindSensorsLocked(settings);
         }

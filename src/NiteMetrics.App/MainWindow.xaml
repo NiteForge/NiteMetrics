@@ -143,10 +143,10 @@
                             <ComboBoxItem Content="2000 ms (Ultra Low CPU)" Tag="2000" />
                         </ComboBox>
 
-                        <CheckBox x:Name="StartMinimizedCheck" Content="Start minimized to system tray" />
-                        <CheckBox x:Name="AutoStartCheck" Content="Auto-start with Windows (Task Scheduler, no UAC prompt)" />
-                        <CheckBox x:Name="CheckUpdatesCheck" Content="Check for updates automatically on startup" />
-                        <CheckBox x:Name="AutoInstallUpdatesCheck" Content="Automatically download &amp; install updates" />
+                        <CheckBox x:Name="StartMinimizedCheck" Content="Start minimized to system tray" Click="SettingControlChanged" />
+                        <CheckBox x:Name="AutoStartCheck" Content="Auto-start with Windows (Task Scheduler)" ToolTip="Starts elevated at logon via Task Scheduler without UAC prompt." Click="SettingControlChanged" />
+                        <CheckBox x:Name="CheckUpdatesCheck" Content="Check for updates on startup" Click="SettingControlChanged" />
+                        <CheckBox x:Name="AutoInstallUpdatesCheck" Content="Auto-download &amp; install updates" Click="SettingControlChanged" />
                     </StackPanel>
                 </Border>
 
@@ -154,13 +154,13 @@
                 <Border Grid.Column="2" Style="{StaticResource CardBorder}">
                     <StackPanel>
                         <TextBlock Text="Active Telemetry Modules" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource AccentGold}" Margin="0,0,0,10" />
-                        <CheckBox x:Name="EnableEtwFpsCheck" Content="ETW Framerate &amp; 1% / 0.1% Low Tracking (Anti-Cheat-Safe)" />
-                        <CheckBox x:Name="EnableCpuCheck" Content="CPU Sensors (Usage, Temp, Power)" />
-                        <CheckBox x:Name="EnableGpuCheck" Content="GPU Sensors (Usage, Temp, Power)" />
-                        <CheckBox x:Name="EnableMemoryCheck" Content="Memory (RAM) Sensors" />
-                        <CheckBox x:Name="EnableMotherboardCheck" Content="Motherboard / SuperIO Sensors (optional)" />
-                        <CheckBox x:Name="LowLatencyModeCheck" Content="Low-Latency Gaming Mode (skip SMU, D3DKMT &amp; PCIe polls)" />
-                        <CheckBox x:Name="GpuPowerPollingCheck" Content="GPU Power Polling (W) — disable if driver micro-stutters" />
+                        <CheckBox x:Name="EnableEtwFpsCheck" Content="ETW FPS &amp; 1% / 0.1% Lows (Anti-Cheat-Safe)" Click="SettingControlChanged" />
+                        <CheckBox x:Name="EnableCpuCheck" Content="CPU Sensors (Usage, Temp, Power)" Click="SettingControlChanged" />
+                        <CheckBox x:Name="EnableGpuCheck" Content="GPU Sensors (Usage, Temp, Power)" Click="SettingControlChanged" />
+                        <CheckBox x:Name="EnableMemoryCheck" Content="Memory (RAM) Sensors" Click="SettingControlChanged" />
+                        <CheckBox x:Name="EnableMotherboardCheck" Content="Motherboard / SuperIO Sensors (optional)" Click="SettingControlChanged" />
+                        <CheckBox x:Name="LowLatencyModeCheck" Content="Low-Latency Gaming Mode (Recommended)" ToolTip="Skips AMD per-core SMU/affinity loops, D3DKMT dumps, PawnIO GPU MMIO, and 40ms NVML PCIe polls." Click="SettingControlChanged" />
+                        <CheckBox x:Name="GpuPowerPollingCheck" Content="GPU Power Polling (W)" ToolTip="Disable if your GPU driver exhibits micro-stutters when polling wattage." Click="SettingControlChanged" />
                     </StackPanel>
                 </Border>
             </Grid>
@@ -172,8 +172,8 @@
                                FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource AccentGold}" Margin="0,0,0,10" />
 
                     <WrapPanel Margin="0,0,0,10">
-                        <CheckBox x:Name="EnableOsdCheck" Content="Enable In-Game OSD Overlay" FontWeight="SemiBold" />
-                        <CheckBox x:Name="OsdOnlyGameCheck" Content="Show only while a game is rendering" />
+                        <CheckBox x:Name="EnableOsdCheck" Content="Enable In-Game OSD Overlay" FontWeight="SemiBold" Click="SettingControlChanged" />
+                        <CheckBox x:Name="OsdOnlyGameCheck" Content="Show only while a game is rendering" Click="SettingControlChanged" />
                     </WrapPanel>
 
                     <UniformGrid Columns="5" Margin="0,0,0,10">
@@ -231,13 +231,13 @@
                     </UniformGrid>
 
                     <WrapPanel>
-                        <CheckBox x:Name="OsdShowFpsCheck" Content="FPS" />
-                        <CheckBox x:Name="OsdShowLowsCheck" Content="1% Low" />
-                        <CheckBox x:Name="OsdShowGpuCheck" Content="GPU (% &amp; °C)" />
-                        <CheckBox x:Name="OsdShowCpuCheck" Content="CPU (% &amp; °C)" />
-                        <CheckBox x:Name="OsdShowRamCheck" Content="RAM" />
-                        <CheckBox x:Name="OsdShowFrametimeCheck" Content="LAT / Frametime (ms)" />
-                        <CheckBox x:Name="OsdShowPowerCheck" Content="Power (W)" />
+                        <CheckBox x:Name="OsdShowFpsCheck" Content="FPS" Click="SettingControlChanged" />
+                        <CheckBox x:Name="OsdShowLowsCheck" Content="1% Low" Click="SettingControlChanged" />
+                        <CheckBox x:Name="OsdShowGpuCheck" Content="GPU (% &amp; °C)" Click="SettingControlChanged" />
+                        <CheckBox x:Name="OsdShowCpuCheck" Content="CPU (% &amp; °C)" Click="SettingControlChanged" />
+                        <CheckBox x:Name="OsdShowRamCheck" Content="RAM" Click="SettingControlChanged" />
+                        <CheckBox x:Name="OsdShowFrametimeCheck" Content="LAT / Frametime (ms)" Click="SettingControlChanged" />
+                        <CheckBox x:Name="OsdShowPowerCheck" Content="Power (W)" Click="SettingControlChanged" />
                     </WrapPanel>
                 </StackPanel>
             </Border>

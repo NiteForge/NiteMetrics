@@ -19,6 +19,7 @@ public partial class MainWindow : Window
 
     private readonly TelemetryEngine _engine;
     private readonly NiteMetricsSettings _settings;
+    private bool _isLoadingUi = true;
     private bool _isDriverActive;
     private bool _isInstallingPawnIo;
     private UpdateCheckResult? _latestUpdate;
@@ -31,6 +32,7 @@ public partial class MainWindow : Window
 
         LoadSettingsToUi();
         PopulateSensorCombos();
+        _isLoadingUi = false;
 
         _engine.SnapshotUpdated += OnSnapshotUpdated;
         _engine.HardwareInitialized += OnHardwareInitialized;
@@ -340,7 +342,15 @@ public partial class MainWindow : Window
         }
     }
 
-    private void SaveAndApply_Click(object sender, RoutedEventArgs e)
+    private void SettingControlChanged(object sender, RoutedEventArgs e)
+    {
+        if (!_isLoadingUi)
+            SaveAndApplyInternal();
+    }
+
+    private void SaveAndApply_Click(object sender, RoutedEventArgs e) => SaveAndApplyInternal();
+
+    private void SaveAndApplyInternal()
     {
         try
         {

@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Skipped per-core `ThreadAffinity.Set()` + 24× MSR loops and `RyzenSMU.GetPmTable()` in `Amd17Cpu.Update()` while retaining CPU Total Load, Package Temp (`Tctl/Tdie`), and Package Power.
   - Added UI toggles for **Low-Latency Gaming Mode** (enabled by default) and **GPU Power Polling (W)** in the Settings window.
 - Fixed visible gray rectangle caused by `GlobalHotkeyService` creating a top-level `HwndSource` instead of a true message-only `HWND_MESSAGE` window (`ParentWindow = -3`).
+- Moved persistent settings to `%ProgramData%\NiteMetrics\settings.json` (with automatic migration from `%AppData%`) so settings survive reinstalls and elevated/installer launches consistently, added instant auto-save on checkbox clicks, and fixed clipped checkbox labels in `MainWindow`.
 
 ### Removed
 - Stripped 65+ unused/legacy files from `NiteMetrics.Hardware`: removed `Battery`, `Controller` (AeroCool/AquaComputer/Arctic/Heatmaster/MSI/NZXT/Razer/TBalancer), `Network`, `PowerMonitor`, `Psu`, `Storage`, Linux-only (`MemoryLinux`, `LMSensors`, `LibC`, `LinuxDkmsDriverInstaller`), `Ftd2xx`, and `#if NETFRAMEWORK` branches.

@@ -47,14 +47,32 @@ public sealed class NiteMetricsSettings
         WriteIndented = true
     };
 
+    /// <summary>
+    /// Shared machine-level settings path (%ProgramData%\NiteMetrics\settings.json) so elevated,
+    /// Task Scheduler, and installer post-install launches always read and persist the exact same config.
+    /// </summary>
     public static string DefaultSettingsPath =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "NiteMetrics", "settings.json");
+
+    private static string LegacyRoamingSettingsPath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NiteMetrics", "settings.json");
 
     public static NiteMetricsSettings Load(string? path = null)
     {
+        bool useDefault = path == null;
         path ??= DefaultSettingsPath;
+
         try
         {
+            // One-time seamless migration from legacy %AppData% path to %ProgramData%.
+            if (useDefault && !File.Exists(path) && File.Exists(LegacyRoamingSettingsPath))
+            {
+                string legacyJson = File.ReadAllText(LegacyRoamingSettingsPath);
+                NiteMetricsSettings migrated = JsonSerializer.Deserialize<NiteMetricsSettings>(legacyJson, JsonOptions) ?? new NiteMetricsSettings();
+                migrated.Save(path);
+                return migrated;
+            }
+
             if (File.Exists(path))
             {
                 string json = File.ReadAllText(path);

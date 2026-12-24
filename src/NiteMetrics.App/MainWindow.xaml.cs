@@ -19,7 +19,6 @@ public partial class MainWindow : Window
 
     private readonly TelemetryEngine _engine;
     private readonly NiteMetricsSettings _settings;
-    private bool _allowClose;
     private bool _isDriverActive;
     private bool _isInstallingPawnIo;
 
@@ -37,21 +36,9 @@ public partial class MainWindow : Window
             UpdateUi(latest);
     }
 
-    public void ForceClose()
-    {
-        _allowClose = true;
-        Close();
-    }
-
     protected override void OnClosing(CancelEventArgs e)
     {
-        if (!_allowClose)
-        {
-            e.Cancel = true;
-            Hide();
-            return;
-        }
-
+        // Actually close & release the WPF visual tree to free UI RAM while staying alive in the system tray.
         _engine.SnapshotUpdated -= OnSnapshotUpdated;
         base.OnClosing(e);
     }
@@ -229,7 +216,7 @@ public partial class MainWindow : Window
         FooterStatusText.Text = "Sensor list refreshed.";
     }
 
-    private void MinimizeToTray_Click(object sender, RoutedEventArgs e) => Hide();
+    private void MinimizeToTray_Click(object sender, RoutedEventArgs e) => Close();
 
     private void SaveAndApply_Click(object sender, RoutedEventArgs e)
     {

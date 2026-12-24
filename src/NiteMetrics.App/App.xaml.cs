@@ -1,4 +1,7 @@
+using System.Diagnostics;
 using System.Drawing;
+using System.Runtime;
+using System.Runtime.InteropServices;
 using System.Windows;
 using NiteMetrics.Core.Settings;
 using NiteMetrics.Core.Telemetry;
@@ -29,13 +32,16 @@ public partial class App : System.Windows.Application
         _engine = new TelemetryEngine(_settings);
         _engine.Start();
 
-        _mainWindow = new MainWindow(_engine, _settings);
         InitializeTrayIcon();
 
         bool startMinimized = _settings.StartMinimized || e.Args.Any(a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
         if (!startMinimized)
         {
             ShowMainWindow();
+        }
+        else
+        {
+            TrimMemory();
         }
     }
 
@@ -75,18 +81,55 @@ public partial class App : System.Windows.Application
             new PointF(25, 15)
         ]);
         IntPtr hIcon = bmp.GetHicon();
-        return Icon.FromHandle(hIcon);
+        try
+        {
+            return (Icon)Icon.FromHandle(hIcon).Clone();
+        }
+        finally
+        {
+            DestroyIcon(hIcon);
+        }
     }
 
     public void ShowMainWindow()
     {
-        if (_mainWindow == null)
+        if (_engine == null)
             return;
+
+        if (_mainWindow == null)
+        {
+            _mainWindow = new MainWindow(_engine, _settings);
+            _mainWindow.Closed += (_, _) =>
+            {
+                _mainWindow = null;
+                TrimMemory();
+            };
+        }
 
         _mainWindow.Show();
         if (_mainWindow.WindowState == WindowState.Minimized)
             _mainWindow.WindowState = WindowState.Normal;
         _mainWindow.Activate();
+    }
+
+    /// <summary>
+    /// Releases WPF visual tree & compacts the managed heap when sitting idle in the system tray.
+    /// </summary>
+    internal static void TrimMemory()
+    {
+        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        GC.WaitForPendingFinalizers();
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+
+        try
+        {
+            EmptyWorkingSet(Process.GetCurrentProcess().Handle);
+        }
+        catch
+        {
+            // Best-effort OS working set trim.
+        }
     }
 
     public void ExitApplication()
@@ -101,9 +144,19 @@ public partial class App : System.Windows.Application
         _engine?.Dispose();
         _engine = null;
 
-        _mainWindow?.ForceClose();
+        _mainWindow?.Close();
+        _mainWindow = null;
+
         _singleInstanceMutex?.ReleaseMutex();
         _singleInstanceMutex?.Dispose();
         Shutdown(0);
     }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool DestroyIcon(IntPtr hIcon);
+
+    [LibraryImport("psapi.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool EmptyWorkingSet(IntPtr hProcess);
 }

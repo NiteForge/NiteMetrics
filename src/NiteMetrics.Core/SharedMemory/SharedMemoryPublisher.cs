@@ -1,6 +1,5 @@
 using System.IO.MemoryMappedFiles;
 using System.Runtime.InteropServices;
-using Microsoft.Win32.SafeHandles;
 
 namespace NiteMetrics.Core.SharedMemory;
 
@@ -9,11 +8,11 @@ namespace NiteMetrics.Core.SharedMemory;
 /// with an explicit DACL granting Read access to Authenticated Users so non-elevated
 /// Playnite plugins can read telemetry while NiteMetrics runs elevated.
 /// </summary>
-public sealed class SharedMemoryPublisher : IDisposable
+public sealed partial class SharedMemoryPublisher : IDisposable
 {
     private const uint PageReadWrite = 0x04;
     private const uint SddlRevision1 = 1;
-    // Administrators: Generic All; Authenticated Users: Generic Read; Current User (Owner): Generic All
+    // Administrators: Generic All; Owner: Generic All; Authenticated Users: Generic Read
     private const string SectionSddl = "D:(A;;GA;;;BA)(A;;GA;;;OW)(A;;GR;;;AU)";
 
     private readonly IntPtr _sectionHandle;
@@ -32,7 +31,6 @@ public sealed class SharedMemoryPublisher : IDisposable
             if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
                 SectionSddl, SddlRevision1, out securityDescriptor, out _))
             {
-                // Fallback to default security if SDDL conversion fails.
                 _mmf = MemoryMappedFile.CreateOrOpen(
                     NiteMetricsSnapshot.MapName,
                     capacity,
@@ -45,11 +43,11 @@ public sealed class SharedMemoryPublisher : IDisposable
                 {
                     nLength = Marshal.SizeOf<SECURITY_ATTRIBUTES>(),
                     lpSecurityDescriptor = securityDescriptor,
-                    bInheritHandle = false
+                    bInheritHandle = 0
                 };
 
                 IntPtr rawHandle = CreateFileMappingW(
-                    new IntPtr(-1), // INVALID_HANDLE_VALUE (pagefile-backed)
+                    new IntPtr(-1),
                     ref sa,
                     PageReadWrite,
                     0,
@@ -58,7 +56,6 @@ public sealed class SharedMemoryPublisher : IDisposable
 
                 if (rawHandle == IntPtr.Zero)
                 {
-                    // Fallback to standard CreateOrOpen
                     _mmf = MemoryMappedFile.CreateOrOpen(
                         NiteMetricsSnapshot.MapName,
                         capacity,
@@ -92,7 +89,6 @@ public sealed class SharedMemoryPublisher : IDisposable
         snapshot.Version = NiteMetricsSnapshot.CurrentVersion;
         snapshot.TimestampUtcTicks = DateTime.UtcNow.Ticks;
 
-        // Odd sequence signals write in progress.
         uint oddSeq = _sequence + 1;
         _accessor.Write(8, oddSeq);
         Thread.MemoryBarrier();
@@ -101,7 +97,6 @@ public sealed class SharedMemoryPublisher : IDisposable
         _accessor.Write(0, ref snapshot);
         Thread.MemoryBarrier();
 
-        // Even sequence signals consistent snapshot.
         _sequence = oddSeq + 1;
         _accessor.Write(8, _sequence);
     }
@@ -123,20 +118,19 @@ public sealed class SharedMemoryPublisher : IDisposable
     {
         public int nLength;
         public IntPtr lpSecurityDescriptor;
-        [MarshalAs(UnmanagedType.Bool)]
-        public bool bInheritHandle;
+        public int bInheritHandle;
     }
 
-    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [LibraryImport("advapi32.dll", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool ConvertStringSecurityDescriptorToSecurityDescriptorW(
+    private static partial bool ConvertStringSecurityDescriptorToSecurityDescriptorW(
         string stringSecurityDescriptor,
         uint stringSDRevision,
         out IntPtr securityDescriptor,
         out uint securityDescriptorSize);
 
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern IntPtr CreateFileMappingW(
+    [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
+    private static partial IntPtr CreateFileMappingW(
         IntPtr hFile,
         ref SECURITY_ATTRIBUTES lpFileMappingAttributes,
         uint flProtect,
@@ -144,10 +138,10 @@ public sealed class SharedMemoryPublisher : IDisposable
         uint dwMaximumSizeLow,
         string lpName);
 
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern IntPtr LocalFree(IntPtr hMem);
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    private static partial IntPtr LocalFree(IntPtr hMem);
 
-    [DllImport("kernel32.dll", SetLastError = true)]
+    [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool CloseHandle(IntPtr hObject);
+    private static partial bool CloseHandle(IntPtr hObject);
 }

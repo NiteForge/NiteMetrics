@@ -70,6 +70,8 @@ public sealed class TelemetryEngine : IDisposable
 
         if (hardwareGroupsChanged)
             _sampler.Open(_settings);
+        else
+            _sampler.RebindSensors(_settings);
 
         if (etwChanged)
         {
@@ -82,6 +84,9 @@ public sealed class TelemetryEngine : IDisposable
 
     private async Task RunLoopAsync(CancellationToken ct)
     {
+        int currentInterval = Math.Clamp(_settings.PollingIntervalMs, 250, 10000);
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(currentInterval));
+
         while (!ct.IsCancellationRequested)
         {
             try
@@ -93,10 +98,17 @@ public sealed class TelemetryEngine : IDisposable
                 // Keep telemetry loop resilient.
             }
 
-            int delayMs = Math.Clamp(_settings.PollingIntervalMs, 250, 10000);
+            int desiredInterval = Math.Clamp(_settings.PollingIntervalMs, 250, 10000);
+            if (desiredInterval != currentInterval)
+            {
+                currentInterval = desiredInterval;
+                timer.Period = TimeSpan.FromMilliseconds(currentInterval);
+            }
+
             try
             {
-                await Task.Delay(delayMs, ct).ConfigureAwait(false);
+                if (!await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
+                    break;
             }
             catch (OperationCanceledException)
             {

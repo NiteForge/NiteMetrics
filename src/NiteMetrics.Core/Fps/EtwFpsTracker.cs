@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.Diagnostics.Tracing;
@@ -17,9 +18,10 @@ public readonly record struct FpsMetrics(
 
 /// <summary>
 /// Anti-cheat-safe FPS, 1% Low, and 0.1% Low tracker based on Windows Kernel ETW Present events
-/// (DXGI / D3D9 / DxgKrnl) with zero DLL injection into game processes.
+/// (DXGI / D3D9 / DxgKrnl) with kernel-level EventID filtering, minimal 4 MB ETW buffer,
+/// and zero DLL injection into game processes.
 /// </summary>
-public sealed class EtwFpsTracker : IDisposable
+public sealed partial class EtwFpsTracker : IDisposable
 {
     private const string SessionName = "NiteMetrics_PresentETW";
     private static readonly Guid DxgiProviderGuid = new("CA11C036-0102-4A2D-A6AD-F03CFED5D3C9");
@@ -32,7 +34,7 @@ public sealed class EtwFpsTracker : IDisposable
     private const int D3D9PresentStartId = 1;
     private const int DxgKrnlPresentId = 184;
 
-    private static readonly HashSet<string> IgnoredProcesses = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly FrozenSet<string> IgnoredProcesses = new[]
     {
         "explorer",
         "dwm",
@@ -44,8 +46,9 @@ public sealed class EtwFpsTracker : IDisposable
         "Taskmgr",
         "Playnite.DesktopApp",
         "Playnite.FullscreenApp",
+        "NiteMetrics",
         "NiteMetrics.App"
-    };
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     private readonly object _lock = new();
     private readonly double[] _frameTimesMs = new double[2048];
@@ -54,6 +57,7 @@ public sealed class EtwFpsTracker : IDisposable
     private int _frameCount;
 
     private uint _trackedPid;
+    private uint _lastIgnoredPid;
     private string _trackedProcessName = string.Empty;
     private double _lastPresentTimestampMs = -1;
 
@@ -91,14 +95,31 @@ public sealed class EtwFpsTracker : IDisposable
                 // No stale session exists.
             }
 
+            // Use a compact 4 MB ETW buffer instead of the 64 MB default to minimize RAM usage.
             _session = new TraceEventSession(SessionName)
             {
-                StopOnDispose = true
+                StopOnDispose = true,
+                BufferSizeMB = 4
             };
 
-            _session.EnableProvider(DxgiProviderGuid, TraceEventLevel.Always, 0x0);
-            _session.EnableProvider(D3D9ProviderGuid, TraceEventLevel.Always, 0x0);
-            _session.EnableProvider(DxgKrnlProviderGuid, TraceEventLevel.Always, 0x40); // DxgKrnl Present keyword
+            // Filter to Present Event IDs in the kernel so TraceEvent never parses unrelated schemas.
+            _session.EnableProvider(
+                DxgiProviderGuid,
+                TraceEventLevel.Informational,
+                ulong.MaxValue,
+                new TraceEventProviderOptions { EventIDsToEnable = [DxgiPresentStartId, DxgiPresent1StartId] });
+
+            _session.EnableProvider(
+                D3D9ProviderGuid,
+                TraceEventLevel.Informational,
+                ulong.MaxValue,
+                new TraceEventProviderOptions { EventIDsToEnable = [D3D9PresentStartId] });
+
+            _session.EnableProvider(
+                DxgKrnlProviderGuid,
+                TraceEventLevel.Informational,
+                0x40, // DxgKrnl Present keyword
+                new TraceEventProviderOptions { EventIDsToEnable = [DxgKrnlPresentId] });
 
             _session.Source.Dynamic.All += OnTraceEvent;
 
@@ -194,11 +215,9 @@ public sealed class EtwFpsTracker : IDisposable
                     _statusMessage);
             }
 
-            // Use the most recent timestamp in our ring buffer as reference.
             int latestIdx = (_frameWriteIndex - 1 + _frameTimesMs.Length) % _frameTimesMs.Length;
             double latestTs = _frameTimestampsMs[latestIdx];
 
-            // Collect frames from the last 1000ms for instant FPS and last 5000ms for 1% / 0.1% lows.
             double sum1s = 0;
             int count1s = 0;
 
@@ -244,7 +263,7 @@ public sealed class EtwFpsTracker : IDisposable
             if (count5s >= 20)
             {
                 Span<double> sorted = recent5s.Slice(0, count5s);
-                sorted.Sort(); // Ascending frametime -> worst (slowest) frames are at the end.
+                sorted.Sort();
 
                 low1 = ComputeTailLowFps(sorted, 0.01);
                 low01 = ComputeTailLowFps(sorted, 0.001);
@@ -283,7 +302,7 @@ public sealed class EtwFpsTracker : IDisposable
             return;
 
         _ = GetWindowThreadProcessId(hwnd, out uint pid);
-        if (pid == 0)
+        if (pid == 0 || pid == _lastIgnoredPid)
             return;
 
         lock (_lock)
@@ -292,7 +311,7 @@ public sealed class EtwFpsTracker : IDisposable
                 return;
         }
 
-        string procName = string.Empty;
+        string procName;
         try
         {
             using Process proc = Process.GetProcessById((int)pid);
@@ -304,7 +323,10 @@ public sealed class EtwFpsTracker : IDisposable
         }
 
         if (IgnoredProcesses.Contains(procName))
+        {
+            _lastIgnoredPid = pid;
             return;
+        }
 
         lock (_lock)
         {
@@ -345,9 +367,9 @@ public sealed class EtwFpsTracker : IDisposable
         Stop();
     }
 
-    [DllImport("user32.dll")]
-    private static extern IntPtr GetForegroundWindow();
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr GetForegroundWindow();
 
-    [DllImport("user32.dll")]
-    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+    [LibraryImport("user32.dll")]
+    private static partial uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 }

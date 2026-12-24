@@ -20,6 +20,7 @@ dotnet publish (Join-Path $root "src\NiteMetrics.App\NiteMetrics.App.csproj") `
     -p:Platform=x64 `
     --self-contained $selfContained `
     -p:PublishSingleFile=true `
+    -p:PublishReadyToRun=true `
     -p:IncludeNativeLibrariesForSelfExtract=true `
     -p:EnableCompressionInSingleFile=true `
     -p:DebugType=none `

@@ -24,7 +24,21 @@ public sealed class HardwareSampler : IDisposable
 {
     private readonly object _lock = new();
     private Computer? _computer;
+    private IHardware[] _trackedHardware = [];
     private bool _disposed;
+
+    // Cached sensor references eliminate per-tick tree traversal and string allocations.
+    private string _cpuName = string.Empty;
+    private string _gpuName = string.Empty;
+    private ISensor? _cpuUsage;
+    private ISensor? _cpuTemp;
+    private ISensor? _cpuPower;
+    private ISensor? _gpuUsage;
+    private ISensor? _gpuTemp;
+    private ISensor? _gpuPower;
+    private ISensor? _ramUsage;
+    private ISensor? _ramUsedGb;
+    private ISensor? _ramAvailableGb;
 
     public bool IsDriverActive { get; private set; }
 
@@ -50,7 +64,87 @@ public sealed class HardwareSampler : IDisposable
             computer.Open();
             _computer = computer;
             IsDriverActive = PawnIo.CanOpenDevice();
+
+            // Perform one initial update so sensors report valid values for auto-selection.
+            foreach (IHardware hw in computer.Hardware)
+            {
+                hw.Update();
+                foreach (IHardware sub in hw.SubHardware)
+                    sub.Update();
+            }
+
+            BindSensorsLocked(settings);
         }
+    }
+
+    public void RebindSensors(NiteMetricsSettings settings)
+    {
+        lock (_lock)
+        {
+            if (_computer != null)
+                BindSensorsLocked(settings);
+        }
+    }
+
+    private void BindSensorsLocked(NiteMetricsSettings settings)
+    {
+        if (_computer == null)
+            return;
+
+        IList<IHardware> allHw = _computer.Hardware;
+        var flatList = new List<IHardware>(allHw.Count * 2);
+        foreach (IHardware hw in allHw)
+        {
+            flatList.Add(hw);
+            foreach (IHardware sub in hw.SubHardware)
+                flatList.Add(sub);
+        }
+
+        _trackedHardware = flatList.ToArray();
+
+        _cpuName = string.Empty;
+        _gpuName = string.Empty;
+        _cpuUsage = _cpuTemp = _cpuPower = null;
+        _gpuUsage = _gpuTemp = _gpuPower = null;
+        _ramUsage = _ramUsedGb = _ramAvailableGb = null;
+
+        IHardware? primaryGpu = SelectPrimaryGpu(allHw);
+        if (primaryGpu != null)
+            _gpuName = primaryGpu.Name;
+
+        foreach (IHardware hw in allHw)
+        {
+            if (hw.HardwareType == HardwareType.Cpu)
+            {
+                if (string.IsNullOrEmpty(_cpuName))
+                    _cpuName = hw.Name;
+
+                _cpuUsage ??= FindSensor(hw, settings.CpuUsageSensorId, SensorType.Load, "CPU Total");
+                _cpuTemp ??= FindSensor(hw, settings.CpuTempSensorId, SensorType.Temperature, "CPU Package", "Core (Tctl/Tdie)", "Tctl/Tdie", "Core Average");
+                _cpuPower ??= FindSensor(hw, settings.CpuPowerSensorId, SensorType.Power, "CPU Package", "Package", "CPU PPT");
+            }
+            else if (hw.HardwareType == HardwareType.Memory)
+            {
+                _ramUsage ??= FindSensor(hw, settings.RamUsageSensorId, SensorType.Load, "Memory");
+                _ramUsedGb ??= FindSensor(hw, null, SensorType.Data, "Memory Used");
+                _ramAvailableGb ??= FindSensor(hw, null, SensorType.Data, "Memory Available");
+            }
+        }
+
+        if (primaryGpu != null)
+        {
+            _gpuUsage = FindSensor(primaryGpu, settings.GpuUsageSensorId, SensorType.Load, "GPU Core", "D3D 3D");
+            _gpuTemp = FindSensor(primaryGpu, settings.GpuTempSensorId, SensorType.Temperature, "GPU Core", "GPU Hot Spot");
+            _gpuPower = FindSensor(primaryGpu, settings.GpuPowerSensorId, SensorType.Power, "GPU Package", "GPU PPT", "GPU Power", "GPU Core", "GPU Total");
+        }
+
+        _cpuUsage = ResolveOverride(allHw, settings.CpuUsageSensorId) ?? _cpuUsage;
+        _cpuTemp = ResolveOverride(allHw, settings.CpuTempSensorId) ?? _cpuTemp;
+        _cpuPower = ResolveOverride(allHw, settings.CpuPowerSensorId) ?? _cpuPower;
+        _gpuUsage = ResolveOverride(allHw, settings.GpuUsageSensorId) ?? _gpuUsage;
+        _gpuTemp = ResolveOverride(allHw, settings.GpuTempSensorId) ?? _gpuTemp;
+        _gpuPower = ResolveOverride(allHw, settings.GpuPowerSensorId) ?? _gpuPower;
+        _ramUsage = ResolveOverride(allHw, settings.RamUsageSensorId) ?? _ramUsage;
     }
 
     public IReadOnlyList<SensorOption> GetAvailableSensors()
@@ -62,9 +156,7 @@ public sealed class HardwareSampler : IDisposable
                 return list;
 
             foreach (IHardware hw in _computer.Hardware)
-            {
                 CollectSensors(hw, list);
-            }
 
             return list;
         }
@@ -90,78 +182,28 @@ public sealed class HardwareSampler : IDisposable
         lock (_lock)
         {
             if (_computer == null)
-            {
                 return new HardwareSample(false, string.Empty, string.Empty, null, null, null, null, null, null, null, null, null);
-            }
 
-            foreach (IHardware hw in _computer.Hardware)
-            {
-                hw.Update();
-                foreach (IHardware sub in hw.SubHardware)
-                    sub.Update();
-            }
+            // Fast flat-array iteration with zero allocations.
+            IHardware[] tracked = _trackedHardware;
+            for (int i = 0; i < tracked.Length; i++)
+                tracked[i].Update();
 
-            string cpuName = string.Empty;
-            string gpuName = string.Empty;
-
-            float? cpuUsage = null, cpuTemp = null, cpuPower = null;
-            float? gpuUsage = null, gpuTemp = null, gpuPower = null;
-            float? ramUsage = null, ramUsedGb = null, ramAvailableGb = null;
-
-            IHardware? primaryGpu = SelectPrimaryGpu(_computer.Hardware);
-            if (primaryGpu != null)
-                gpuName = primaryGpu.Name;
-
-            foreach (IHardware hw in _computer.Hardware)
-            {
-                if (hw.HardwareType == HardwareType.Cpu)
-                {
-                    if (string.IsNullOrEmpty(cpuName))
-                        cpuName = hw.Name;
-
-                    cpuUsage ??= FindSensorValue(hw, settings.CpuUsageSensorId, SensorType.Load, "CPU Total");
-                    cpuTemp ??= FindSensorValue(hw, settings.CpuTempSensorId, SensorType.Temperature, "CPU Package", "Core (Tctl/Tdie)", "Tctl/Tdie", "Core Average");
-                    cpuPower ??= FindSensorValue(hw, settings.CpuPowerSensorId, SensorType.Power, "CPU Package", "Package", "CPU PPT");
-                }
-                else if (hw.HardwareType == HardwareType.Memory)
-                {
-                    ramUsage ??= FindSensorValue(hw, settings.RamUsageSensorId, SensorType.Load, "Memory");
-                    ramUsedGb ??= FindSensorValue(hw, null, SensorType.Data, "Memory Used");
-                    ramAvailableGb ??= FindSensorValue(hw, null, SensorType.Data, "Memory Available");
-                }
-            }
-
-            if (primaryGpu != null)
-            {
-                gpuUsage = FindSensorValue(primaryGpu, settings.GpuUsageSensorId, SensorType.Load, "GPU Core", "D3D 3D");
-                gpuTemp = FindSensorValue(primaryGpu, settings.GpuTempSensorId, SensorType.Temperature, "GPU Core", "GPU Hot Spot");
-                gpuPower = FindSensorValue(primaryGpu, settings.GpuPowerSensorId, SensorType.Power, "GPU Package", "GPU PPT", "GPU Power", "GPU Core", "GPU Total");
-            }
-
-            // Also check manual overrides across all hardware if specified.
-            cpuUsage = ResolveOverride(_computer.Hardware, settings.CpuUsageSensorId) ?? cpuUsage;
-            cpuTemp = ResolveOverride(_computer.Hardware, settings.CpuTempSensorId) ?? cpuTemp;
-            cpuPower = ResolveOverride(_computer.Hardware, settings.CpuPowerSensorId) ?? cpuPower;
-            gpuUsage = ResolveOverride(_computer.Hardware, settings.GpuUsageSensorId) ?? gpuUsage;
-            gpuTemp = ResolveOverride(_computer.Hardware, settings.GpuTempSensorId) ?? gpuTemp;
-            gpuPower = ResolveOverride(_computer.Hardware, settings.GpuPowerSensorId) ?? gpuPower;
-            ramUsage = ResolveOverride(_computer.Hardware, settings.RamUsageSensorId) ?? ramUsage;
-
-            float? ramTotalGb = (ramUsedGb.HasValue && ramAvailableGb.HasValue)
-                ? ramUsedGb.Value + ramAvailableGb.Value
-                : null;
+            float? ramUsedGb = Sanitize(_ramUsedGb?.Value);
+            float? ramAvailGb = Sanitize(_ramAvailableGb?.Value);
+            float? ramTotalGb = (ramUsedGb.HasValue && ramAvailGb.HasValue) ? ramUsedGb.Value + ramAvailGb.Value : null;
 
             return new HardwareSample(
                 IsDriverActive,
-                cpuName,
-                gpuName,
-                cpuUsage,
-                cpuTemp,
-                cpuPower,
-                gpuUsage,
-                gpuTemp,
-                gpuPower,
-                ramUsage,
+                _cpuName,
+                _gpuName,
+                Sanitize(_cpuUsage?.Value),
+                Sanitize(_cpuTemp?.Value),
+                Sanitize(_cpuPower?.Value),
+                Sanitize(_gpuUsage?.Value),
+                Sanitize(_gpuTemp?.Value),
+                Sanitize(_gpuPower?.Value),
+                Sanitize(_ramUsage?.Value),
                 ramUsedGb,
                 ramTotalGb);
         }
@@ -169,7 +211,6 @@ public sealed class HardwareSampler : IDisposable
 
     private static IHardware? SelectPrimaryGpu(IList<IHardware> hardware)
     {
-        // Prefer discrete NVIDIA / AMD / Intel Arc GPUs over integrated graphics.
         IHardware? discrete = hardware.FirstOrDefault(h =>
             h.HardwareType is HardwareType.GpuNvidia or HardwareType.GpuAmd or HardwareType.GpuIntel &&
             !IsLikelyIntegratedGpu(h));
@@ -190,45 +231,45 @@ public sealed class HardwareSampler : IDisposable
                name.Equals("AMD Radeon(TM) Graphics", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static float? ResolveOverride(IList<IHardware> hardware, string? sensorId)
+    private static ISensor? ResolveOverride(IList<IHardware> hardware, string? sensorId)
     {
         if (string.IsNullOrWhiteSpace(sensorId))
             return null;
 
         foreach (IHardware hw in hardware)
         {
-            float? found = FindById(hw, sensorId);
-            if (found.HasValue)
+            ISensor? found = FindById(hw, sensorId);
+            if (found != null)
                 return found;
         }
 
         return null;
     }
 
-    private static float? FindById(IHardware hw, string sensorId)
+    private static ISensor? FindById(IHardware hw, string sensorId)
     {
         foreach (ISensor s in hw.Sensors)
         {
             if (string.Equals(s.Identifier.ToString(), sensorId, StringComparison.OrdinalIgnoreCase))
-                return Sanitize(s.Value);
+                return s;
         }
 
         foreach (IHardware sub in hw.SubHardware)
         {
-            float? found = FindById(sub, sensorId);
-            if (found.HasValue)
+            ISensor? found = FindById(sub, sensorId);
+            if (found != null)
                 return found;
         }
 
         return null;
     }
 
-    private static float? FindSensorValue(IHardware hw, string? overrideId, SensorType type, params string[] preferredNames)
+    private static ISensor? FindSensor(IHardware hw, string? overrideId, SensorType type, params string[] preferredNames)
     {
         if (!string.IsNullOrWhiteSpace(overrideId))
         {
-            float? ov = FindById(hw, overrideId);
-            if (ov.HasValue)
+            ISensor? ov = FindById(hw, overrideId);
+            if (ov != null)
                 return ov;
         }
 
@@ -237,23 +278,14 @@ public sealed class HardwareSampler : IDisposable
             foreach (ISensor s in hw.Sensors)
             {
                 if (s.SensorType == type && string.Equals(s.Name, preferred, StringComparison.OrdinalIgnoreCase))
-                {
-                    float? val = Sanitize(s.Value);
-                    if (val.HasValue)
-                        return val;
-                }
+                    return s;
             }
         }
 
-        // Fallback to first valid sensor of matching type.
         foreach (ISensor s in hw.Sensors)
         {
             if (s.SensorType == type)
-            {
-                float? val = Sanitize(s.Value);
-                if (val.HasValue)
-                    return val;
-            }
+                return s;
         }
 
         return null;
@@ -264,6 +296,11 @@ public sealed class HardwareSampler : IDisposable
 
     private void CloseInternal()
     {
+        _trackedHardware = [];
+        _cpuUsage = _cpuTemp = _cpuPower = null;
+        _gpuUsage = _gpuTemp = _gpuPower = null;
+        _ramUsage = _ramUsedGb = _ramAvailableGb = null;
+
         if (_computer != null)
         {
             try { _computer.Close(); } catch { }

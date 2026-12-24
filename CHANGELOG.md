@@ -27,3 +27,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Eliminated per-tick unmanaged and managed array allocations in `CpuLoad.cs`.
 - Changed default `Sensor.ValuesTimeWindow` to `TimeSpan.Zero` and replaced `List.RemoveAt(0)` with a thread-safe `Queue<SensorValue>` to prevent 24-hour background RAM growth and collection modification races.
 - Enabled native .NET 10 WPF Fluent Dark theme (`ThemeMode="Dark"`) and explicit `ComboBoxItem` dark styling to fix white-on-white dropdown text contrast.
+- Changed default `StartMinimized` setting to `false` so manual launches open the main window immediately (Windows Task Scheduler autostart still passes `--minimized`).

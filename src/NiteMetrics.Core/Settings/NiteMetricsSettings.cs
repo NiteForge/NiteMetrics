@@ -10,7 +10,7 @@ public sealed class NiteMetricsSettings
     public bool EnableMemory { get; set; } = true;
     public bool EnableMotherboard { get; set; } = false;
     public bool EnableEtwFps { get; set; } = true;
-    public bool StartMinimized { get; set; } = true;
+    public bool StartMinimized { get; set; } = false;
     public bool AutoStartWithWindows { get; set; } = false;
 
     // Optional manual sensor identifier overrides (empty = automatic detection).

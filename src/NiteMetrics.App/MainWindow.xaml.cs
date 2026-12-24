@@ -20,6 +20,8 @@ public partial class MainWindow : Window
     private readonly TelemetryEngine _engine;
     private readonly NiteMetricsSettings _settings;
     private bool _allowClose;
+    private bool _isDriverActive;
+    private bool _isInstallingPawnIo;
 
     public MainWindow(TelemetryEngine engine, NiteMetricsSettings settings)
     {
@@ -118,8 +120,20 @@ public partial class MainWindow : Window
         var fps = view.Fps;
 
         // Status badges
+        _isDriverActive = hw.IsDriverActive;
         SetBadge(EtwBadge, EtwStatusText, fps.IsEtwActive, fps.IsEtwActive ? "ETW FPS: Active" : "ETW FPS: Inactive");
-        SetBadge(DriverBadge, DriverStatusText, hw.IsDriverActive, hw.IsDriverActive ? "PawnIO: Active" : "PawnIO: Not Installed");
+        if (!_isInstallingPawnIo)
+        {
+            SetBadge(
+                DriverBadge,
+                DriverStatusText,
+                hw.IsDriverActive,
+                hw.IsDriverActive ? "PawnIO: Active" : "PawnIO: Not Installed (Install)");
+            DriverBadge.Cursor = hw.IsDriverActive ? System.Windows.Input.Cursors.Arrow : System.Windows.Input.Cursors.Hand;
+            DriverBadge.ToolTip = hw.IsDriverActive
+                ? "PawnIO kernel driver is active."
+                : "Click to download and install the official signed PawnIO driver.";
+        }
 
         // FPS
         FpsValueText.Text = fps.Fps.HasValue ? $"{Math.Round(fps.Fps.Value):0} FPS" : "—";
@@ -163,6 +177,49 @@ public partial class MainWindow : Window
         {
             badge.Background = new SolidColorBrush(Color.FromRgb(56, 30, 34));
             text.Foreground = new SolidColorBrush(Color.FromRgb(248, 113, 113));
+        }
+    }
+
+    private async void DriverBadge_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (_isDriverActive || _isInstallingPawnIo)
+            return;
+
+        MessageBoxResult confirm = System.Windows.MessageBox.Show(
+            this,
+            "PawnIO is required for full CPU temperature, power, and motherboard sensor access.\n\nDownload and install the official signed PawnIO driver now?",
+            "Install PawnIO Driver",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+
+        if (confirm != MessageBoxResult.Yes)
+            return;
+
+        _isInstallingPawnIo = true;
+        DriverBadge.Cursor = System.Windows.Input.Cursors.Wait;
+        DriverBadge.Background = new SolidColorBrush(Color.FromRgb(51, 45, 20));
+        DriverStatusText.Foreground = new SolidColorBrush(Color.FromRgb(224, 180, 76));
+        DriverStatusText.Text = "PawnIO: Installing...";
+        FooterStatusText.Text = "Downloading and installing official PawnIO driver...";
+
+        try
+        {
+            (bool success, string message) = await PawnIoInstallerService.InstallAsync();
+            FooterStatusText.Text = message;
+
+            if (success)
+            {
+                await Task.Run(() => _engine.ReinitializeHardware());
+                PopulateSensorCombos();
+            }
+            else
+            {
+                System.Windows.MessageBox.Show(this, message, "PawnIO Installation", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+        finally
+        {
+            _isInstallingPawnIo = false;
         }
     }
 

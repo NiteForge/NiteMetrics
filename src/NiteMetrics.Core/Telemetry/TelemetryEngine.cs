@@ -35,6 +35,11 @@ public sealed class TelemetryEngine : IDisposable
 
     public IReadOnlyList<SensorOption> GetAvailableSensors() => _sampler.GetAvailableSensors();
 
+    public void ReinitializeHardware()
+    {
+        _sampler.Open(_settings);
+    }
+
     public void Start()
     {
         lock (_lifecycleLock)

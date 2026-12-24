@@ -64,7 +64,8 @@
                     <Border x:Name="EtwBadge" CornerRadius="12" Padding="10,4" Margin="0,0,8,0" Background="#1F2937">
                         <TextBlock x:Name="EtwStatusText" Text="ETW: Checking..." FontSize="11" FontWeight="SemiBold" />
                     </Border>
-                    <Border x:Name="DriverBadge" CornerRadius="12" Padding="10,4" Margin="0,0,8,0" Background="#1F2937">
+                    <Border x:Name="DriverBadge" CornerRadius="12" Padding="10,4" Margin="0,0,8,0" Background="#1F2937"
+                            MouseLeftButtonUp="DriverBadge_Click">
                         <TextBlock x:Name="DriverStatusText" Text="PawnIO: Checking..." FontSize="11" FontWeight="SemiBold" />
                     </Border>
                     <Border CornerRadius="12" Padding="10,4" Background="#14332A">

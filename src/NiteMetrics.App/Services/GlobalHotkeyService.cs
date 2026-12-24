@@ -19,6 +19,8 @@ public sealed partial class GlobalHotkeyService : IDisposable
     private bool _registered;
     private bool _disposed;
 
+    private static readonly IntPtr HwndMessage = new(-3);
+
     public GlobalHotkeyService(Action onPressed)
     {
         _onPressed = onPressed;
@@ -26,7 +28,8 @@ public sealed partial class GlobalHotkeyService : IDisposable
         {
             Width = 0,
             Height = 0,
-            WindowStyle = 0
+            WindowStyle = 0,
+            ParentWindow = HwndMessage // True message-only window — zero visual surface!
         };
         _source = new HwndSource(p);
         _source.AddHook(WndProc);

@@ -1,7 +1,11 @@
 using System.Collections.Frozen;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.System.Diagnostics.Etw;
 
 namespace NiteMetrics.Core.Fps;
 
@@ -17,11 +21,11 @@ public readonly record struct FpsMetrics(
 
 /// <summary>
 /// Ultra-lightweight, zero-allocation, anti-cheat-safe FPS / 1% Low / 0.1% Low tracker
-/// using the native Windows ETW API (StartTraceW / EnableTraceEx2 / OpenTraceW / ProcessTrace).
+/// using the official CsWin32-generated Windows ETW API (StartTrace / EnableTraceEx2 / OpenTrace / ProcessTrace).
 /// Reads only 4 fields from EVENT_RECORD directly — zero managed allocations per event,
 /// zero TDH schema parsing, ~512 KB kernel buffer, and zero DLL injection.
 /// </summary>
-public sealed unsafe partial class EtwFpsTracker : IDisposable
+public sealed unsafe class EtwFpsTracker : IDisposable
 {
     private const string SessionName = "NiteMetrics_PresentETW";
     private static readonly Guid DxgiProviderGuid = new("CA11C036-0102-4A2D-A6AD-F03CFED5D3C9");
@@ -36,10 +40,10 @@ public sealed unsafe partial class EtwFpsTracker : IDisposable
 
     private const uint EventTraceRealTimeMode = 0x00000100;
     private const uint ProcessTraceModeRealTime = 0x00000100;
+    private const uint ProcessTraceModeRawTimestamp = 0x00001000;
     private const uint ProcessTraceModeEventRecord = 0x10000000;
     private const uint WnodeFlagTracedGuid = 0x00020000;
     private const uint EventControlCodeEnableProvider = 1;
-    private const uint EventTraceControlStop = 1;
     private const byte TraceLevelInformation = 4;
     private const ulong InvalidProcessTraceHandle = ulong.MaxValue;
 
@@ -73,7 +77,7 @@ public sealed unsafe partial class EtwFpsTracker : IDisposable
     private double _lastPresentTimestampMs = -1;
 
     private ulong _sessionHandle;
-    private ulong _traceHandle = InvalidProcessTraceHandle;
+    private PROCESSTRACE_HANDLE _traceHandle = new(InvalidProcessTraceHandle);
     private GCHandle _selfHandle;
     private Thread? _processingThread;
     private volatile bool _isEtwActive;
@@ -110,46 +114,49 @@ public sealed unsafe partial class EtwFpsTracker : IDisposable
                 props->Wnode.Flags = WnodeFlagTracedGuid;
                 props->Wnode.ClientContext = 1; // QPC high-resolution timestamps
                 props->LogFileMode = EventTraceRealTimeMode;
-                props->BufferSize = 64;         // 64 KB per buffer (tiny!)
+                props->BufferSize = 64;         // 64 KB per buffer
                 props->MinimumBuffers = 2;
                 props->MaximumBuffers = 8;      // Max 512 KB total kernel ETW memory
                 props->FlushTimer = 1;
                 props->LoggerNameOffset = (uint)sizeof(EVENT_TRACE_PROPERTIES);
 
-                uint err = StartTraceW(out ulong sessionHandle, SessionName, props);
-                if (err != 0)
+                fixed (char* pName = SessionName)
                 {
-                    _isEtwActive = false;
-                    _statusMessage = $"ETW StartTrace failed (error {err}).";
-                    return;
-                }
+                    ulong sessionHandle = 0;
+                    WIN32_ERROR err = PInvoke.StartTrace(&sessionHandle, new PCWSTR(pName), props);
+                    if (err != WIN32_ERROR.ERROR_SUCCESS)
+                    {
+                        _isEtwActive = false;
+                        _statusMessage = $"ETW StartTrace failed ({err}).";
+                        return;
+                    }
 
-                _sessionHandle = sessionHandle;
+                    _sessionHandle = sessionHandle;
+                }
             }
 
-            // Enable only Present-related keywords at Informational level.
+            // Enable DXGI & D3D9 with matchAnyKeyword = 0 (all keywords, required for Present Start IDs 42/55/1)
+            // and DxgKrnl with Present keyword 0x40.
             Guid dxgi = DxgiProviderGuid;
             Guid d3d9 = D3D9ProviderGuid;
             Guid dxgKrnl = DxgKrnlProviderGuid;
 
-            EnableTraceEx2(_sessionHandle, ref dxgi, EventControlCodeEnableProvider, TraceLevelInformation, 0x1, 0, 0, IntPtr.Zero);
-            EnableTraceEx2(_sessionHandle, ref d3d9, EventControlCodeEnableProvider, TraceLevelInformation, 0x1, 0, 0, IntPtr.Zero);
-            EnableTraceEx2(_sessionHandle, ref dxgKrnl, EventControlCodeEnableProvider, TraceLevelInformation, 0x40, 0, 0, IntPtr.Zero);
+            PInvoke.EnableTraceEx2(_sessionHandle, &dxgi, EventControlCodeEnableProvider, TraceLevelInformation, 0, 0, 0, null);
+            PInvoke.EnableTraceEx2(_sessionHandle, &d3d9, EventControlCodeEnableProvider, TraceLevelInformation, 0, 0, 0, null);
+            PInvoke.EnableTraceEx2(_sessionHandle, &dxgKrnl, EventControlCodeEnableProvider, TraceLevelInformation, 0x40, 0, 0, null);
 
             _selfHandle = GCHandle.Alloc(this);
 
             fixed (char* pSessionName = SessionName)
             {
-                var logFile = new EVENT_TRACE_LOGFILEW
-                {
-                    LoggerName = pSessionName,
-                    ProcessTraceMode = ProcessTraceModeRealTime | ProcessTraceModeEventRecord,
-                    EventRecordCallback = &OnEventRecord,
-                    Context = GCHandle.ToIntPtr(_selfHandle)
-                };
+                EVENT_TRACE_LOGFILEW logFile = default;
+                logFile.LoggerName = new PWSTR(pSessionName);
+                logFile.Anonymous1.ProcessTraceMode = ProcessTraceModeRealTime | ProcessTraceModeEventRecord | ProcessTraceModeRawTimestamp;
+                logFile.Anonymous2.EventRecordCallback = &OnEventRecord;
+                logFile.Context = (void*)GCHandle.ToIntPtr(_selfHandle);
 
-                _traceHandle = OpenTraceW(ref logFile);
-                if (_traceHandle == InvalidProcessTraceHandle)
+                _traceHandle = PInvoke.OpenTrace(ref logFile);
+                if (_traceHandle.Value == InvalidProcessTraceHandle)
                 {
                     int win32Err = Marshal.GetLastWin32Error();
                     _isEtwActive = false;
@@ -166,7 +173,7 @@ public sealed unsafe partial class EtwFpsTracker : IDisposable
             {
                 Name = "NiteMetrics.NativeETW",
                 IsBackground = true,
-                Priority = ThreadPriority.BelowNormal // Never starve Windows or games!
+                Priority = ThreadPriority.BelowNormal
             };
             _processingThread.Start();
         }
@@ -182,10 +189,10 @@ public sealed unsafe partial class EtwFpsTracker : IDisposable
     {
         try
         {
-            ulong handle = _traceHandle;
-            if (handle != InvalidProcessTraceHandle)
+            PROCESSTRACE_HANDLE handle = _traceHandle;
+            if (handle.Value != InvalidProcessTraceHandle)
             {
-                _ = ProcessTrace(&handle, 1, IntPtr.Zero, IntPtr.Zero);
+                _ = PInvoke.ProcessTrace(&handle, 1, null, null);
             }
         }
         catch (Exception ex)
@@ -198,14 +205,13 @@ public sealed unsafe partial class EtwFpsTracker : IDisposable
         }
     }
 
-    [UnmanagedCallersOnly]
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static void OnEventRecord(EVENT_RECORD* record)
     {
-        if (record == null || record->UserContext == IntPtr.Zero)
+        if (record == null || record->UserContext == null)
             return;
 
-        // Ultra-fast PID filter BEFORE touching any lock or provider GUID.
-        var handle = GCHandle.FromIntPtr(record->UserContext);
+        var handle = GCHandle.FromIntPtr((IntPtr)record->UserContext);
         if (handle.Target is not EtwFpsTracker tracker)
             return;
 
@@ -217,9 +223,9 @@ public sealed unsafe partial class EtwFpsTracker : IDisposable
         Guid provider = record->EventHeader.ProviderId;
 
         bool isPresent =
-            (id == DxgiPresentStartId || id == DxgiPresent1StartId) && provider == DxgiProviderGuid ||
-            id == D3D9PresentStartId && provider == D3D9ProviderGuid ||
-            id == DxgKrnlPresentId && provider == DxgKrnlProviderGuid;
+            ((id == DxgiPresentStartId || id == DxgiPresent1StartId) && provider == DxgiProviderGuid) ||
+            (id == D3D9PresentStartId && provider == D3D9ProviderGuid) ||
+            (id == DxgKrnlPresentId && provider == DxgKrnlProviderGuid);
 
         if (!isPresent)
             return;
@@ -272,7 +278,6 @@ public sealed unsafe partial class EtwFpsTracker : IDisposable
             double latestTs = _frameTimestampsMs[latestIdx];
             double nowMs = Stopwatch.GetTimestamp() * QpcTicksToMs;
 
-            // If no frame arrived for >2s, the process is idle / not rendering.
             if (nowMs - latestTs > 2000.0)
             {
                 return new FpsMetrics(
@@ -365,11 +370,12 @@ public sealed unsafe partial class EtwFpsTracker : IDisposable
 
     private void RefreshForegroundProcess()
     {
-        IntPtr hwnd = GetForegroundWindow();
-        if (hwnd == IntPtr.Zero)
+        HWND hwnd = PInvoke.GetForegroundWindow();
+        if (hwnd.IsNull)
             return;
 
-        _ = GetWindowThreadProcessId(hwnd, out uint pid);
+        uint pid = 0;
+        _ = PInvoke.GetWindowThreadProcessId(hwnd, &pid);
         if (pid == 0 || pid == _lastIgnoredPid || pid == _trackedPid)
             return;
 
@@ -419,11 +425,12 @@ public sealed unsafe partial class EtwFpsTracker : IDisposable
         uint propsSize = (uint)(sizeof(EVENT_TRACE_PROPERTIES) + (name.Length + 1) * sizeof(char));
         byte[] propsBuf = new byte[propsSize];
         fixed (byte* pBuf = propsBuf)
+        fixed (char* pName = name)
         {
             EVENT_TRACE_PROPERTIES* props = (EVENT_TRACE_PROPERTIES*)pBuf;
             props->Wnode.BufferSize = propsSize;
             props->LoggerNameOffset = (uint)sizeof(EVENT_TRACE_PROPERTIES);
-            _ = ControlTraceW(0, name, props, EventTraceControlStop);
+            _ = PInvoke.ControlTrace(0, new PCWSTR(pName), props, EVENT_TRACE_CONTROL.EVENT_TRACE_CONTROL_STOP);
         }
     }
 
@@ -431,10 +438,10 @@ public sealed unsafe partial class EtwFpsTracker : IDisposable
     {
         _isEtwActive = false;
 
-        if (_traceHandle != InvalidProcessTraceHandle)
+        if (_traceHandle.Value != InvalidProcessTraceHandle)
         {
-            _ = CloseTrace(_traceHandle);
-            _traceHandle = InvalidProcessTraceHandle;
+            _ = PInvoke.CloseTrace(_traceHandle);
+            _traceHandle = new PROCESSTRACE_HANDLE(InvalidProcessTraceHandle);
         }
 
         if (_sessionHandle != 0)
@@ -458,191 +465,4 @@ public sealed unsafe partial class EtwFpsTracker : IDisposable
         _disposed = true;
         Stop();
     }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct WNODE_HEADER
-    {
-        public uint BufferSize;
-        public uint ProviderId;
-        public ulong HistoricalContext;
-        public long TimeStamp;
-        public Guid Guid;
-        public uint ClientContext;
-        public uint Flags;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct EVENT_TRACE_PROPERTIES
-    {
-        public WNODE_HEADER Wnode;
-        public uint BufferSize;
-        public uint MinimumBuffers;
-        public uint MaximumBuffers;
-        public uint MaximumFileSize;
-        public uint LogFileMode;
-        public uint FlushTimer;
-        public uint EnableFlags;
-        public int AgeLimit;
-        public uint NumberOfBuffers;
-        public uint FreeBuffers;
-        public uint EventsLost;
-        public uint BuffersWritten;
-        public uint LogBuffersLost;
-        public uint RealTimeBuffersLost;
-        public IntPtr LoggerThreadId;
-        public uint LogFileNameOffset;
-        public uint LoggerNameOffset;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct EVENT_DESCRIPTOR
-    {
-        public ushort Id;
-        public byte Version;
-        public byte Channel;
-        public byte Level;
-        public byte Opcode;
-        public ushort Task;
-        public ulong Keyword;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct EVENT_HEADER
-    {
-        public ushort Size;
-        public ushort HeaderType;
-        public ushort Flags;
-        public ushort EventProperty;
-        public uint ThreadId;
-        public uint ProcessId;
-        public long TimeStamp;
-        public Guid ProviderId;
-        public EVENT_DESCRIPTOR EventDescriptor;
-        public ulong ProcessorTime;
-        public Guid ActivityId;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct ETW_BUFFER_CONTEXT
-    {
-        public byte ProcessorNumber;
-        public byte Alignment;
-        public ushort LoggerId;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct EVENT_RECORD
-    {
-        public EVENT_HEADER EventHeader;
-        public ETW_BUFFER_CONTEXT BufferContext;
-        public ushort ExtendedDataCount;
-        public ushort UserDataLength;
-        public IntPtr ExtendedData;
-        public IntPtr UserData;
-        public IntPtr UserContext;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct SYSTEMTIME
-    {
-        public ushort wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond, wMilliseconds;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct TIME_ZONE_INFORMATION
-    {
-        public int Bias;
-        public fixed char StandardName[32];
-        public SYSTEMTIME StandardDate;
-        public int StandardBias;
-        public fixed char DaylightName[32];
-        public SYSTEMTIME DaylightDate;
-        public int DaylightBias;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct TRACE_LOGFILE_HEADER
-    {
-        public uint BufferSize;
-        public uint Version;
-        public uint ProviderVersion;
-        public uint NumberOfProcessors;
-        public long EndTime;
-        public uint TimerResolution;
-        public uint MaximumFileSize;
-        public uint LogFileMode;
-        public uint BuffersWritten;
-        public Guid LogInstanceGuid;
-        public IntPtr LoggerName;
-        public IntPtr LogFileName;
-        public TIME_ZONE_INFORMATION TimeZone;
-        public long BootTime;
-        public long PerfFreq;
-        public long StartTime;
-        public uint ReservedFlags;
-        public uint BuffersLost;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct EVENT_TRACE
-    {
-        public fixed byte Header[48];
-        public uint InstanceId;
-        public uint ParentInstanceId;
-        public Guid ParentGuid;
-        public IntPtr MofData;
-        public uint MofLength;
-        public uint ClientContext;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct EVENT_TRACE_LOGFILEW
-    {
-        public char* LogFileName;
-        public char* LoggerName;
-        public long CurrentTime;
-        public uint BuffersRead;
-        public uint ProcessTraceMode;
-        public EVENT_TRACE CurrentEvent;
-        public TRACE_LOGFILE_HEADER LogfileHeader;
-        public IntPtr BufferCallback;
-        public uint BufferSize;
-        public uint Filled;
-        public uint EventsLost;
-        public delegate* unmanaged<EVENT_RECORD*, void> EventRecordCallback;
-        public uint IsKernelTrace;
-        public IntPtr Context;
-    }
-
-    [LibraryImport("advapi32.dll", StringMarshalling = StringMarshalling.Utf16)]
-    private static partial uint StartTraceW(out ulong traceHandle, string instanceName, EVENT_TRACE_PROPERTIES* properties);
-
-    [LibraryImport("advapi32.dll", StringMarshalling = StringMarshalling.Utf16)]
-    private static partial uint ControlTraceW(ulong traceHandle, string instanceName, EVENT_TRACE_PROPERTIES* properties, uint controlCode);
-
-    [LibraryImport("advapi32.dll")]
-    private static partial uint EnableTraceEx2(
-        ulong traceHandle,
-        ref Guid providerId,
-        uint controlCode,
-        byte level,
-        ulong matchAnyKeyword,
-        ulong matchAllKeyword,
-        uint timeout,
-        IntPtr enableParameters);
-
-    [LibraryImport("advapi32.dll", SetLastError = true)]
-    private static partial ulong OpenTraceW(ref EVENT_TRACE_LOGFILEW logFile);
-
-    [LibraryImport("advapi32.dll")]
-    private static partial uint ProcessTrace(ulong* handleArray, uint handleCount, IntPtr startTime, IntPtr endTime);
-
-    [LibraryImport("advapi32.dll")]
-    private static partial uint CloseTrace(ulong traceHandle);
-
-    [LibraryImport("user32.dll")]
-    private static partial IntPtr GetForegroundWindow();
-
-    [LibraryImport("user32.dll")]
-    private static partial uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 }

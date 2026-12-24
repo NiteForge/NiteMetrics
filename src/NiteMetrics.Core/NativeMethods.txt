@@ -1,0 +1,11 @@
+StartTrace
+ControlTrace
+EnableTraceEx2
+OpenTrace
+ProcessTrace
+CloseTrace
+EVENT_TRACE_PROPERTIES
+EVENT_TRACE_LOGFILEW
+EVENT_RECORD
+GetForegroundWindow
+GetWindowThreadProcessId

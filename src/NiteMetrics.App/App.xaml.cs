@@ -206,9 +206,9 @@ public partial class App : System.Windows.Application
         }
     }
 
-    public void SyncOsdFromSettings()
+    public bool SyncOsdFromSettings()
     {
-        _hotkeyService?.Register(_settings.OsdHotkey);
+        bool hotkeyOk = _hotkeyService?.Register(_settings.OsdHotkey) ?? true;
 
         if (_settings.EnableOsd && _engine != null)
         {
@@ -216,10 +216,12 @@ public partial class App : System.Windows.Application
             {
                 _osdWindow = new OsdWindow(_engine, _settings);
                 _osdWindow.Show();
+                _osdWindow.PromoteTopMost();
             }
             else
             {
                 _osdWindow.ApplyAppearance(_settings);
+                _osdWindow.PromoteTopMost();
             }
         }
         else if (_osdWindow != null)
@@ -227,6 +229,8 @@ public partial class App : System.Windows.Application
             _osdWindow.Close();
             _osdWindow = null;
         }
+
+        return hotkeyOk;
     }
 
     public void ToggleOsd()

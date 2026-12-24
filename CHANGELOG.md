@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Fixed GDI HICON handle leak in tray icon creation (`DestroyIcon`).
 - Fixed RAM telemetry selecting `Virtual Memory` (`/vram`) instead of physical `Total Memory` (`/ram`) and converted byte-based `SensorType.Data` readings to GiB.
 - Fixed Windows Task Scheduler autostart registration (`DOMAIN\Username` principal, `TaskLogonType.InteractiveToken`, `Enabled = true`, `Environment.ProcessPath`, 5s logon delay).
+- Fixed In-Game OSD Z-order promotion over already-running borderless games (`WS_EX_TOPMOST` + `SWP_SHOWWINDOW | SWP_NOACTIVATE`), added active-monitor anchoring for multi-monitor setups, and added UI warning when the chosen hotkey (e.g. `Alt+R`) is already registered by another app.
 
 ### Removed
 - Stripped 65+ unused/legacy files from `NiteMetrics.Hardware`: removed `Battery`, `Controller` (AeroCool/AquaComputer/Arctic/Heatmaster/MSI/NZXT/Razer/TBalancer), `Network`, `PowerMonitor`, `Psu`, `Storage`, Linux-only (`MemoryLinux`, `LMSensors`, `LibC`, `LinuxDkmsDriverInstaller`), `Ftd2xx`, and `#if NETFRAMEWORK` branches.

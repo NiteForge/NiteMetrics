@@ -32,20 +32,21 @@ public sealed partial class GlobalHotkeyService : IDisposable
         _source.AddHook(WndProc);
     }
 
-    public void Register(string? hotkeySpec)
+    public bool Register(string? hotkeySpec)
     {
         Unregister();
 
         if (string.IsNullOrWhiteSpace(hotkeySpec) ||
             string.Equals(hotkeySpec, "None", StringComparison.OrdinalIgnoreCase))
         {
-            return;
+            return true;
         }
 
         if (!TryParseHotkey(hotkeySpec, out uint modifiers, out uint vk))
-            return;
+            return false;
 
         _registered = RegisterHotKey(_source.Handle, HotkeyId, modifiers | ModNoRepeat, vk);
+        return _registered;
     }
 
     public void Unregister()

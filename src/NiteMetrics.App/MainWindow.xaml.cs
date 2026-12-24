@@ -371,10 +371,13 @@ public partial class MainWindow : Window
             _settings.Save();
             _engine.ApplySettings(_settings);
             StartupTaskService.SetEnabled(_settings.AutoStartWithWindows);
+            bool hotkeyOk = true;
             if (System.Windows.Application.Current is App app)
-                app.SyncOsdFromSettings();
+                hotkeyOk = app.SyncOsdFromSettings();
 
-            FooterStatusText.Text = $"Saved & applied at {DateTime.Now:HH:mm:ss}.";
+            FooterStatusText.Text = hotkeyOk
+                ? $"Saved & applied at {DateTime.Now:HH:mm:ss}."
+                : $"Saved — Warning: Hotkey '{_settings.OsdHotkey}' is already in use by another app (try Alt+O or F9).";
         }
         catch (Exception ex)
         {

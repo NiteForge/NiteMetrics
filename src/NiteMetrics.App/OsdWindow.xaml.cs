@@ -12,19 +12,23 @@ namespace NiteMetrics.App;
 
 /// <summary>
 /// Ultralight, anti-cheat-safe borderless click-through In-Game OSD overlay.
-/// Uses Win32 WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE with zero DLL injection.
+/// Uses Win32 WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST
+/// with zero DLL injection and automatic Z-order re-promotion over already-running borderless games.
 /// </summary>
 public partial class OsdWindow : Window
 {
     private const int GwlExStyle = -20;
+    private const int WsExTopMost = 0x00000008;
     private const int WsExTransparent = 0x00000020;
     private const int WsExToolWindow = 0x00000080;
     private const int WsExNoActivate = 0x08000000;
 
     private static readonly IntPtr HwndTopMost = new(-1);
-    private const uint SwpNoMove = 0x0002;
     private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoMove = 0x0002;
     private const uint SwpNoActivate = 0x0010;
+    private const uint SwpShowWindow = 0x0040;
+    private const uint MonitorDefaultToPrimary = 1;
 
     private readonly TelemetryEngine _engine;
     private NiteMetricsSettings _settings;
@@ -40,6 +44,7 @@ public partial class OsdWindow : Window
 
         ApplyAppearance(_settings);
         SizeChanged += (_, _) => Reposition();
+        Loaded += (_, _) => PromoteTopMost();
 
         _engine.SnapshotUpdated += OnSnapshotUpdated;
         if (_engine.Latest is { } latest)
@@ -51,14 +56,25 @@ public partial class OsdWindow : Window
         base.OnSourceInitialized(e);
         _hwnd = new WindowInteropHelper(this).Handle;
         int exStyle = GetWindowLong(_hwnd, GwlExStyle);
-        _ = SetWindowLong(_hwnd, GwlExStyle, exStyle | WsExTransparent | WsExToolWindow | WsExNoActivate);
+        _ = SetWindowLong(_hwnd, GwlExStyle, exStyle | WsExTopMost | WsExTransparent | WsExToolWindow | WsExNoActivate);
         Reposition();
+        PromoteTopMost();
     }
 
     protected override void OnClosed(EventArgs e)
     {
         _engine.SnapshotUpdated -= OnSnapshotUpdated;
         base.OnClosed(e);
+    }
+
+    public void PromoteTopMost()
+    {
+        if (_hwnd == IntPtr.Zero)
+            return;
+
+        // Re-assert HWND_TOPMOST with SWP_SHOWWINDOW | SWP_NOACTIVATE so the OSD surfaces
+        // above borderless games that were already running before the OSD was toggled on.
+        SetWindowPos(_hwnd, HwndTopMost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate | SwpShowWindow);
     }
 
     public void ApplyAppearance(NiteMetricsSettings settings)
@@ -90,6 +106,7 @@ public partial class OsdWindow : Window
             RenderMetrics(latest);
 
         Reposition();
+        PromoteTopMost();
     }
 
     private void OnSnapshotUpdated(LiveTelemetryView view)
@@ -156,10 +173,8 @@ public partial class OsdWindow : Window
             AddSegment("LAT", ft, fontSize, ref hasAny);
         }
 
-        if (_hwnd != IntPtr.Zero)
-        {
-            SetWindowPos(_hwnd, HwndTopMost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate);
-        }
+        Reposition();
+        PromoteTopMost();
     }
 
     private void AddSegment(string label, string value, double fontSize, ref bool hasAny)
@@ -202,38 +217,82 @@ public partial class OsdWindow : Window
     private void Reposition()
     {
         const double margin = 16;
-        double screenW = SystemParameters.PrimaryScreenWidth;
-        double screenH = SystemParameters.PrimaryScreenHeight;
+
+        // Anchor on the monitor hosting the active foreground window (supports multi-monitor gaming).
+        Rect bounds = GetActiveMonitorDipBounds();
         double w = ActualWidth > 0 ? ActualWidth : 420;
         double h = ActualHeight > 0 ? ActualHeight : 32;
 
         switch (_settings.OsdPosition)
         {
             case "TopCenter":
-                Left = (screenW - w) / 2.0;
-                Top = margin;
+                Left = bounds.Left + (bounds.Width - w) / 2.0;
+                Top = bounds.Top + margin;
                 break;
             case "TopRight":
-                Left = screenW - w - margin;
-                Top = margin;
+                Left = bounds.Right - w - margin;
+                Top = bounds.Top + margin;
                 break;
             case "BottomLeft":
-                Left = margin;
-                Top = screenH - h - margin - 48;
+                Left = bounds.Left + margin;
+                Top = bounds.Bottom - h - margin - 48;
                 break;
             case "BottomCenter":
-                Left = (screenW - w) / 2.0;
-                Top = screenH - h - margin - 48;
+                Left = bounds.Left + (bounds.Width - w) / 2.0;
+                Top = bounds.Bottom - h - margin - 48;
                 break;
             case "BottomRight":
-                Left = screenW - w - margin;
-                Top = screenH - h - margin - 48;
+                Left = bounds.Right - w - margin;
+                Top = bounds.Bottom - h - margin - 48;
                 break;
             default: // TopLeft
-                Left = margin;
-                Top = margin;
+                Left = bounds.Left + margin;
+                Top = bounds.Top + margin;
                 break;
         }
+    }
+
+    private Rect GetActiveMonitorDipBounds()
+    {
+        try
+        {
+            IntPtr fg = GetForegroundWindow();
+            IntPtr hMon = MonitorFromWindow(fg, MonitorDefaultToPrimary);
+            var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+            if (hMon != IntPtr.Zero && GetMonitorInfoW(hMon, ref mi))
+            {
+                DpiScale dpi = VisualTreeHelper.GetDpi(this);
+                double scaleX = dpi.DpiScaleX > 0 ? dpi.DpiScaleX : 1.0;
+                double scaleY = dpi.DpiScaleY > 0 ? dpi.DpiScaleY : 1.0;
+
+                return new Rect(
+                    mi.rcMonitor.Left / scaleX,
+                    mi.rcMonitor.Top / scaleY,
+                    (mi.rcMonitor.Right - mi.rcMonitor.Left) / scaleX,
+                    (mi.rcMonitor.Bottom - mi.rcMonitor.Top) / scaleY);
+            }
+        }
+        catch
+        {
+            // Fallback to primary screen.
+        }
+
+        return new Rect(0, 0, SystemParameters.PrimaryScreenWidth, SystemParameters.PrimaryScreenHeight);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MONITORINFO
+    {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
     }
 
     [LibraryImport("user32.dll", EntryPoint = "GetWindowLongW")]
@@ -245,4 +304,14 @@ public partial class OsdWindow : Window
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr GetForegroundWindow();
+
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetMonitorInfoW(IntPtr hMonitor, ref MONITORINFO lpmi);
 }

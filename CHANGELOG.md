@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed visible gray rectangle caused by `GlobalHotkeyService` creating a top-level `HwndSource` instead of a true message-only `HWND_MESSAGE` window (`ParentWindow = -3`).
 - Moved persistent settings to `%ProgramData%\NiteMetrics\settings.json` (with automatic migration from `%AppData%`) so settings survive reinstalls and elevated/installer launches consistently, added instant auto-save on checkbox clicks, and fixed clipped checkbox labels in `MainWindow`.
 - Fixed native ETW FPS reading 0 by replacing hand-written x64 `EVENT_TRACE_LOGFILEW` structs with official `Microsoft.Windows.CsWin32` SDK bindings and fixing `EnableTraceEx2` `matchAnyKeyword` (`0`) for `DXGI` / `D3D9` Present events.
+- Fixed 2x FPS double-counting on DirectX 10/11/12 games by locking per-process tracking to a single authoritative ETW provider (`DXGI` > `D3D9` > `DxgKrnl` fallback for Vulkan/OpenGL).
 - Replaced custom Win32 hotkey P/Invoke with `NHotkey.Wpf` and WinForms/GDI+ tray icon with `H.NotifyIcon.Wpf` (removing `<UseWindowsForms>true</UseWindowsForms>` completely).
 
 ### Removed

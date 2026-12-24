@@ -72,6 +72,7 @@ public sealed unsafe class EtwFpsTracker : IDisposable
     private int _frameCount;
 
     private volatile uint _trackedPid;
+    private volatile int _lockedSource; // 0 = undecided, 1 = DXGI, 2 = D3D9, 3 = DxgKrnl (Vulkan/OpenGL fallback)
     private uint _lastIgnoredPid;
     private string _trackedProcessName = string.Empty;
     private double _lastPresentTimestampMs = -1;
@@ -222,16 +223,45 @@ public sealed unsafe class EtwFpsTracker : IDisposable
         ushort id = record->EventHeader.EventDescriptor.Id;
         Guid provider = record->EventHeader.ProviderId;
 
-        bool isPresent =
-            ((id == DxgiPresentStartId || id == DxgiPresent1StartId) && provider == DxgiProviderGuid) ||
-            (id == D3D9PresentStartId && provider == D3D9ProviderGuid) ||
-            (id == DxgKrnlPresentId && provider == DxgKrnlProviderGuid);
+        int source = 0;
+        if ((id == DxgiPresentStartId || id == DxgiPresent1StartId) && provider == DxgiProviderGuid)
+            source = 1; // DXGI (DX10/11/12)
+        else if (id == D3D9PresentStartId && provider == D3D9ProviderGuid)
+            source = 2; // D3D9
+        else if (id == DxgKrnlPresentId && provider == DxgKrnlProviderGuid)
+            source = 3; // DxgKrnl (Vulkan / OpenGL)
 
-        if (!isPresent)
+        if (source == 0)
+            return;
+
+        // Prevent 2x double-counting: DX10/11/12 games emit BOTH DXGI (42/55) AND DxgKrnl (184)
+        // for the exact same frame! Lock onto the highest-priority API (DXGI > D3D9 > DxgKrnl).
+        int locked = tracker._lockedSource;
+        if (locked == 0 || (source < locked))
+        {
+            tracker.SwitchLockedSource(source);
+            locked = source;
+        }
+
+        if (source != locked)
             return;
 
         double nowMs = record->EventHeader.TimeStamp * QpcTicksToMs;
         tracker.RecordFrame(nowMs);
+    }
+
+    private void SwitchLockedSource(int newSource)
+    {
+        lock (_lock)
+        {
+            if (_lockedSource == 0 || newSource < _lockedSource)
+            {
+                _lockedSource = newSource;
+                _frameWriteIndex = 0;
+                _frameCount = 0;
+                _lastPresentTimestampMs = -1;
+            }
+        }
     }
 
     private void RecordFrame(double nowMs)
@@ -241,7 +271,7 @@ public sealed unsafe class EtwFpsTracker : IDisposable
             if (_lastPresentTimestampMs > 0)
             {
                 double deltaMs = nowMs - _lastPresentTimestampMs;
-                if (deltaMs > 0.1 && deltaMs < 2000.0)
+                if (deltaMs > 0.8 && deltaMs < 2000.0)
                 {
                     _frameTimesMs[_frameWriteIndex] = deltaMs;
                     _frameTimestampsMs[_frameWriteIndex] = nowMs;
@@ -399,6 +429,7 @@ public sealed unsafe class EtwFpsTracker : IDisposable
         lock (_lock)
         {
             _trackedPid = pid;
+            _lockedSource = 0;
             _trackedProcessName = procName;
             _frameWriteIndex = 0;
             _frameCount = 0;

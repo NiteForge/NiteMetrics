@@ -143,9 +143,9 @@ public sealed unsafe class EtwFpsTracker : IDisposable
                 props->Wnode.Flags = WnodeFlagTracedGuid;
                 props->Wnode.ClientContext = 1; // QPC high-resolution timestamps
                 props->LogFileMode = EventTraceRealTimeMode;
-                props->BufferSize = 64;         // 64 KB per buffer
-                props->MinimumBuffers = 2;
-                props->MaximumBuffers = 16;     // Max 1 MB total kernel ETW memory
+                props->BufferSize = 4;          // 4 KB (1 page) so ETW flushes Present events every ~250-350 ms at gaming FPS instead of hoarding for 1s
+                props->MinimumBuffers = 4;
+                props->MaximumBuffers = 32;     // Max 128 KB total kernel ETW memory
                 props->FlushTimer = 1;
                 props->LoggerNameOffset = (uint)sizeof(EVENT_TRACE_PROPERTIES);
 
@@ -405,6 +405,8 @@ public sealed unsafe class EtwFpsTracker : IDisposable
                     _statusMessage);
             }
 
+            double sumLive = 0;
+            int countLive = 0;
             double sum1s = 0;
             int count1s = 0;
 
@@ -421,6 +423,12 @@ public sealed unsafe class EtwFpsTracker : IDisposable
                 double ft = _frameTimesMs[idx];
                 recent5s[count5s++] = ft;
 
+                if (ageMs <= 400.0)
+                {
+                    sumLive += ft;
+                    countLive++;
+                }
+
                 if (ageMs <= 1000.0)
                 {
                     sum1s += ft;
@@ -428,7 +436,16 @@ public sealed unsafe class EtwFpsTracker : IDisposable
                 }
             }
 
-            if (count1s < 2 || sum1s <= 0)
+            double avgFrameTimeMs;
+            if (countLive >= 4 && sumLive > 0)
+            {
+                avgFrameTimeMs = sumLive / countLive;
+            }
+            else if (count1s >= 2 && sum1s > 0)
+            {
+                avgFrameTimeMs = sum1s / count1s;
+            }
+            else
             {
                 return new FpsMetrics(
                     _isEtwActive,
@@ -441,7 +458,6 @@ public sealed unsafe class EtwFpsTracker : IDisposable
                     _statusMessage);
             }
 
-            double avgFrameTimeMs = sum1s / count1s;
             float avgFps = (float)(1000.0 / avgFrameTimeMs);
 
             float? low1 = null;

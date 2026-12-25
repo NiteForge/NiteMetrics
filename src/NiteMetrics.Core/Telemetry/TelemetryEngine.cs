@@ -22,6 +22,8 @@ public sealed class TelemetryEngine : IDisposable
     private NiteMetricsSettings _settings;
     private CancellationTokenSource? _cts;
     private Thread? _loopThread;
+    private HardwareSample _lastHardwareSample;
+    private long _lastHardwareSampleTs;
     private bool _disposed;
 
     public TelemetryEngine(NiteMetricsSettings settings)
@@ -94,31 +96,42 @@ public sealed class TelemetryEngine : IDisposable
     private void RunLoop(CancellationToken ct)
     {
         var waitHandle = ct.WaitHandle;
+        double ticksToMs = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
 
         while (!ct.IsCancellationRequested)
         {
             long startTs = System.Diagnostics.Stopwatch.GetTimestamp();
+            int hwIntervalMs = Math.Clamp(_settings.PollingIntervalMs, 250, 10000);
+            // Decouple live FPS/OSD refresh (250 ms = 4 Hz, NVIDIA-style) from heavier hardware sensor polling.
+            int liveTickMs = Math.Min(hwIntervalMs, 250);
+            bool sampleHardware = _lastHardwareSampleTs == 0 ||
+                (startTs - _lastHardwareSampleTs) * ticksToMs >= hwIntervalMs - 20;
+
             try
             {
-                TickOnce();
+                TickOnce(sampleHardware);
+                if (sampleHardware)
+                    _lastHardwareSampleTs = startTs;
             }
             catch
             {
                 // Keep telemetry loop resilient.
             }
 
-            int desiredInterval = Math.Clamp(_settings.PollingIntervalMs, 250, 10000);
-            double elapsedMs = (System.Diagnostics.Stopwatch.GetTimestamp() - startTs) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-            int remainingMs = Math.Max(50, desiredInterval - (int)elapsedMs);
+            double elapsedMs = (System.Diagnostics.Stopwatch.GetTimestamp() - startTs) * ticksToMs;
+            int remainingMs = Math.Max(25, liveTickMs - (int)elapsedMs);
 
             if (waitHandle.WaitOne(remainingMs))
                 break;
         }
     }
 
-    private unsafe void TickOnce()
+    private unsafe void TickOnce(bool sampleHardware)
     {
-        HardwareSample hw = _sampler.Sample(_settings);
+        if (sampleHardware)
+            _lastHardwareSample = _sampler.Sample(_settings);
+
+        HardwareSample hw = _lastHardwareSample;
         FpsMetrics fps = _settings.EnableEtwFps
             ? _fpsTracker.Sample()
             : new FpsMetrics(false, 0, string.Empty, null, null, null, null, "ETW FPS tracking disabled.");

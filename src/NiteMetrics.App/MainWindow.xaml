@@ -135,11 +135,11 @@
                     <StackPanel>
                         <TextBlock Text="General &amp; Startup" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource AccentGold}" Margin="0,0,0,10" />
 
-                        <TextBlock Text="Polling Interval" Style="{StaticResource MetricLabel}" Margin="0,0,0,4" />
-                        <ComboBox x:Name="PollingIntervalCombo" Margin="0,0,0,10">
-                            <ComboBoxItem Content="250 ms (Fast)" Tag="250" />
-                            <ComboBoxItem Content="500 ms (Balanced)" Tag="500" />
-                            <ComboBoxItem Content="1000 ms (Recommended)" Tag="1000" />
+                        <TextBlock Text="Hardware Polling Interval (FPS/OSD always 250 ms live)" Style="{StaticResource MetricLabel}" Margin="0,0,0,4" />
+                        <ComboBox x:Name="PollingIntervalCombo" Margin="0,0,0,10" SelectionChanged="SettingControlChanged">
+                            <ComboBoxItem Content="250 ms (Live)" Tag="250" />
+                            <ComboBoxItem Content="500 ms (Balanced — Recommended)" Tag="500" />
+                            <ComboBoxItem Content="1000 ms (Low CPU)" Tag="1000" />
                             <ComboBoxItem Content="2000 ms (Ultra Low CPU)" Tag="2000" />
                         </ComboBox>
 
@@ -179,7 +179,7 @@
                     <UniformGrid Columns="5" Margin="0,0,0,10">
                         <StackPanel Margin="0,0,8,0">
                             <TextBlock Text="Position" Style="{StaticResource MetricLabel}" Margin="0,0,0,3" />
-                            <ComboBox x:Name="OsdPositionCombo">
+                            <ComboBox x:Name="OsdPositionCombo" SelectionChanged="SettingControlChanged">
                                 <ComboBoxItem Content="Top Left" Tag="TopLeft" />
                                 <ComboBoxItem Content="Top Center" Tag="TopCenter" />
                                 <ComboBoxItem Content="Top Right" Tag="TopRight" />
@@ -190,7 +190,7 @@
                         </StackPanel>
                         <StackPanel Margin="4,0,4,0">
                             <TextBlock Text="Color" Style="{StaticResource MetricLabel}" Margin="0,0,0,3" />
-                            <ComboBox x:Name="OsdColorCombo">
+                            <ComboBox x:Name="OsdColorCombo" SelectionChanged="SettingControlChanged">
                                 <ComboBoxItem Content="Neon Green" Tag="#76E000" />
                                 <ComboBoxItem Content="Gold" Tag="#E0B44C" />
                                 <ComboBoxItem Content="Cyan" Tag="#38BDF8" />
@@ -200,7 +200,7 @@
                         </StackPanel>
                         <StackPanel Margin="4,0,4,0">
                             <TextBlock Text="Font Size" Style="{StaticResource MetricLabel}" Margin="0,0,0,3" />
-                            <ComboBox x:Name="OsdFontSizeCombo">
+                            <ComboBox x:Name="OsdFontSizeCombo" SelectionChanged="SettingControlChanged">
                                 <ComboBoxItem Content="12 px" Tag="12" />
                                 <ComboBoxItem Content="14 px" Tag="14" />
                                 <ComboBoxItem Content="15 px (Default)" Tag="15" />
@@ -210,7 +210,7 @@
                         </StackPanel>
                         <StackPanel Margin="4,0,4,0">
                             <TextBlock Text="Background" Style="{StaticResource MetricLabel}" Margin="0,0,0,3" />
-                            <ComboBox x:Name="OsdOpacityCombo">
+                            <ComboBox x:Name="OsdOpacityCombo" SelectionChanged="SettingControlChanged">
                                 <ComboBoxItem Content="Transparent (0%)" Tag="0" />
                                 <ComboBoxItem Content="Subtle (35%)" Tag="0.35" />
                                 <ComboBoxItem Content="Dark Pill (65%)" Tag="0.65" />
@@ -219,7 +219,7 @@
                         </StackPanel>
                         <StackPanel Margin="8,0,0,0">
                             <TextBlock Text="Toggle Hotkey" Style="{StaticResource MetricLabel}" Margin="0,0,0,3" />
-                            <ComboBox x:Name="OsdHotkeyCombo">
+                            <ComboBox x:Name="OsdHotkeyCombo" SelectionChanged="SettingControlChanged">
                                 <ComboBoxItem Content="Alt + R" Tag="Alt+R" />
                                 <ComboBoxItem Content="Alt + O" Tag="Alt+O" />
                                 <ComboBoxItem Content="Ctrl + Shift + O" Tag="Ctrl+Shift+O" />

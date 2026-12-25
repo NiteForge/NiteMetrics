@@ -4,7 +4,7 @@ namespace NiteMetrics.Core.Settings;
 
 public sealed class NiteMetricsSettings
 {
-    public int PollingIntervalMs { get; set; } = 1000;
+    public int PollingIntervalMs { get; set; } = 500;
     public bool EnableCpu { get; set; } = true;
     public bool EnableGpu { get; set; } = true;
     public bool EnableMemory { get; set; } = true;
@@ -18,7 +18,7 @@ public sealed class NiteMetricsSettings
     public bool AutoInstallUpdates { get; set; } = false;
 
     // Anti-cheat-safe borderless click-through In-Game OSD settings
-    public bool EnableOsd { get; set; } = false;
+    public bool EnableOsd { get; set; } = true;
     public bool OsdOnlyWhenGameActive { get; set; } = false;
     public string OsdPosition { get; set; } = "TopLeft";
     public string OsdColor { get; set; } = "#76E000";

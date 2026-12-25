@@ -51,6 +51,13 @@ public partial class MainWindow : Window
         });
     }
 
+    internal void SyncOsdCheckboxFromSettings()
+    {
+        _isLoadingUi = true;
+        EnableOsdCheck.IsChecked = _settings.EnableOsd;
+        _isLoadingUi = false;
+    }
+
     private void OnHardwareInitialized()
     {
         Dispatcher.BeginInvoke(PopulateSensorCombos);

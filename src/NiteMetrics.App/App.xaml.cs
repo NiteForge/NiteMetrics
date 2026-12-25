@@ -207,6 +207,7 @@ public partial class App : Application
     {
         _settings.EnableOsd = !_settings.EnableOsd;
         SyncOsdFromSettings(reregisterHotkey: false);
+        _mainWindow?.SyncOsdCheckboxFromSettings();
         _ = Task.Run(() =>
         {
             try { _settings.Save(); } catch { }

@@ -80,7 +80,6 @@ public partial class MainWindow : Window
         GpuPowerPollingCheck.IsChecked = _settings.EnableGpuPowerPolling;
 
         EnableOsdCheck.IsChecked = _settings.EnableOsd;
-        OsdOnlyGameCheck.IsChecked = _settings.OsdOnlyWhenGameActive;
         SelectComboByTag(OsdPositionCombo, _settings.OsdPosition, 0);
         SelectComboByTag(OsdColorCombo, _settings.OsdColor, 0);
         SelectComboByTag(OsdFontSizeCombo, _settings.OsdFontSize.ToString(), 2);
@@ -379,7 +378,7 @@ public partial class MainWindow : Window
             _settings.EnableGpuPowerPolling = GpuPowerPollingCheck.IsChecked == true;
 
             _settings.EnableOsd = EnableOsdCheck.IsChecked == true;
-            _settings.OsdOnlyWhenGameActive = OsdOnlyGameCheck.IsChecked == true;
+            _settings.OsdOnlyWhenGameActive = false;
             _settings.OsdPosition = (OsdPositionCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "TopLeft";
             _settings.OsdColor = (OsdColorCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "#76E000";
             if (int.TryParse((OsdFontSizeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out int osdSize))

@@ -40,7 +40,6 @@ public partial class OsdWindow : Window
     private IntPtr _lastMonitor;
     private IntPtr _lastForegroundHwnd;
     private double _lastPositionedWidth;
-    private DateTime _lastActiveFpsUtc = DateTime.MinValue;
     private string _lastRenderedKey = string.Empty;
 
     // Pre-allocated inline runs — updated in-place with zero visual tree churn.
@@ -111,13 +110,10 @@ public partial class OsdWindow : Window
         {
             _engine.SnapshotUpdated -= OnSnapshotUpdated;
             _engine.SnapshotUpdated += OnSnapshotUpdated;
+            Visibility = Visibility.Visible;
+            PromoteTopMost(show: true);
             if (_engine.Latest is { } latest)
                 RenderMetrics(latest);
-            else
-            {
-                Visibility = Visibility.Visible;
-                PromoteTopMost(show: true);
-            }
         }
     }
 
@@ -207,7 +203,7 @@ public partial class OsdWindow : Window
         if (!_isEnabled)
             return;
 
-        Dispatcher.BeginInvoke(() => RenderMetrics(view));
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render, () => RenderMetrics(view));
     }
 
     private void RenderMetrics(LiveTelemetryView view)
@@ -217,22 +213,6 @@ public partial class OsdWindow : Window
 
         var hw = view.Hardware;
         var fps = view.Fps;
-
-        bool hasActiveFps = fps.Fps.HasValue && fps.Fps.Value > 0;
-        if (hasActiveFps)
-            _lastActiveFpsUtc = DateTime.UtcNow;
-
-        // 3-second grace period prevents OSD flicker during loading screens or brief alt-tab transitions.
-        if (_settings.OsdOnlyWhenGameActive && !hasActiveFps && (DateTime.UtcNow - _lastActiveFpsUtc).TotalSeconds > 3.0)
-        {
-            if (Visibility == Visibility.Visible)
-            {
-                if (_hwnd != IntPtr.Zero)
-                    ShowWindow(_hwnd, SwHide);
-                Visibility = Visibility.Hidden;
-            }
-            return;
-        }
 
         bool becameVisible = Visibility != Visibility.Visible;
         if (becameVisible)

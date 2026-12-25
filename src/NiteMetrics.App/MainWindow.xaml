@@ -172,8 +172,7 @@
                                FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource AccentGold}" Margin="0,0,0,10" />
 
                     <WrapPanel Margin="0,0,0,10">
-                        <CheckBox x:Name="EnableOsdCheck" Content="Enable In-Game OSD Overlay" FontWeight="SemiBold" Click="SettingControlChanged" />
-                        <CheckBox x:Name="OsdOnlyGameCheck" Content="Show only while a game is rendering" Click="SettingControlChanged" />
+                        <CheckBox x:Name="EnableOsdCheck" Content="Enable In-Game OSD Overlay (Always visible when enabled, toggle with hotkey)" FontWeight="SemiBold" Click="SettingControlChanged" />
                     </WrapPanel>
 
                     <UniformGrid Columns="5" Margin="0,0,0,10">

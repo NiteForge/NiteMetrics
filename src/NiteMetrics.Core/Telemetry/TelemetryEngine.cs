@@ -21,7 +21,7 @@ public sealed class TelemetryEngine : IDisposable
 
     private NiteMetricsSettings _settings;
     private CancellationTokenSource? _cts;
-    private Task? _loopTask;
+    private Thread? _loopThread;
     private bool _disposed;
 
     public TelemetryEngine(NiteMetricsSettings settings)
@@ -55,7 +55,14 @@ public sealed class TelemetryEngine : IDisposable
                 _fpsTracker.Start();
 
             _cts = new CancellationTokenSource();
-            _loopTask = Task.Run(() => RunLoopAsync(_cts.Token));
+            CancellationToken ct = _cts.Token;
+            _loopThread = new Thread(() => RunLoop(ct))
+            {
+                Name = "NiteMetrics.TelemetryLoop",
+                IsBackground = true,
+                Priority = ThreadPriority.AboveNormal
+            };
+            _loopThread.Start();
         }
     }
 
@@ -84,13 +91,13 @@ public sealed class TelemetryEngine : IDisposable
         }
     }
 
-    private async Task RunLoopAsync(CancellationToken ct)
+    private void RunLoop(CancellationToken ct)
     {
-        int currentInterval = Math.Clamp(_settings.PollingIntervalMs, 250, 10000);
-        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(currentInterval));
+        var waitHandle = ct.WaitHandle;
 
         while (!ct.IsCancellationRequested)
         {
+            long startTs = System.Diagnostics.Stopwatch.GetTimestamp();
             try
             {
                 TickOnce();
@@ -101,21 +108,11 @@ public sealed class TelemetryEngine : IDisposable
             }
 
             int desiredInterval = Math.Clamp(_settings.PollingIntervalMs, 250, 10000);
-            if (desiredInterval != currentInterval)
-            {
-                currentInterval = desiredInterval;
-                timer.Period = TimeSpan.FromMilliseconds(currentInterval);
-            }
+            double elapsedMs = (System.Diagnostics.Stopwatch.GetTimestamp() - startTs) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            int remainingMs = Math.Max(50, desiredInterval - (int)elapsedMs);
 
-            try
-            {
-                if (!await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
-                    break;
-            }
-            catch (OperationCanceledException)
-            {
+            if (waitHandle.WaitOne(remainingMs))
                 break;
-            }
         }
     }
 
@@ -184,10 +181,10 @@ public sealed class TelemetryEngine : IDisposable
                 return;
 
             _cts.Cancel();
-            try { _loopTask?.Wait(TimeSpan.FromSeconds(2)); } catch { }
+            try { _loopThread?.Join(TimeSpan.FromSeconds(2)); } catch { }
             _cts.Dispose();
             _cts = null;
-            _loopTask = null;
+            _loopThread = null;
             _fpsTracker.Stop();
         }
     }

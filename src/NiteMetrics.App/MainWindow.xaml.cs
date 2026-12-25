@@ -206,19 +206,23 @@ public partial class MainWindow : Window
             : "Used: —";
     }
 
+    private static readonly SolidColorBrush BadgeActiveBg = CreateFrozenBrush(20, 51, 42);
+    private static readonly SolidColorBrush BadgeActiveFg = CreateFrozenBrush(52, 211, 153);
+    private static readonly SolidColorBrush BadgeInactiveBg = CreateFrozenBrush(56, 30, 34);
+    private static readonly SolidColorBrush BadgeInactiveFg = CreateFrozenBrush(248, 113, 113);
+
+    private static SolidColorBrush CreateFrozenBrush(byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
+
     private static void SetBadge(Border badge, TextBlock text, bool active, string label)
     {
         text.Text = label;
-        if (active)
-        {
-            badge.Background = new SolidColorBrush(Color.FromRgb(20, 51, 42));
-            text.Foreground = new SolidColorBrush(Color.FromRgb(52, 211, 153));
-        }
-        else
-        {
-            badge.Background = new SolidColorBrush(Color.FromRgb(56, 30, 34));
-            text.Foreground = new SolidColorBrush(Color.FromRgb(248, 113, 113));
-        }
+        badge.Background = active ? BadgeActiveBg : BadgeInactiveBg;
+        text.Foreground = active ? BadgeActiveFg : BadgeInactiveFg;
     }
 
     private async void DriverBadge_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
@@ -360,8 +364,10 @@ public partial class MainWindow : Window
                 _settings.PollingIntervalMs = intervalMs;
             }
 
+            bool prevAutoStart = _settings.AutoStartWithWindows;
             _settings.StartMinimized = StartMinimizedCheck.IsChecked == true;
             _settings.AutoStartWithWindows = AutoStartCheck.IsChecked == true;
+            bool autoStartChanged = _settings.AutoStartWithWindows != prevAutoStart;
             _settings.CheckForUpdatesOnStartup = CheckUpdatesCheck.IsChecked == true;
             _settings.AutoInstallUpdates = AutoInstallUpdatesCheck.IsChecked == true;
             _settings.EnableEtwFps = EnableEtwFpsCheck.IsChecked == true;
@@ -397,12 +403,25 @@ public partial class MainWindow : Window
             _settings.GpuPowerSensorId = GetSelectedSensorId(GpuPowerSensorCombo);
             _settings.RamUsageSensorId = GetSelectedSensorId(RamUsageSensorCombo);
 
-            _settings.Save();
-            _engine.ApplySettings(_settings);
-            StartupTaskService.SetEnabled(_settings.AutoStartWithWindows);
             bool hotkeyOk = true;
             if (System.Windows.Application.Current is App app)
                 hotkeyOk = app.SyncOsdFromSettings();
+
+            bool desiredAutoStart = _settings.AutoStartWithWindows;
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    _settings.Save();
+                    _engine.ApplySettings(_settings);
+                    if (autoStartChanged)
+                        StartupTaskService.SetEnabled(desiredAutoStart);
+                }
+                catch (Exception ex)
+                {
+                    Dispatcher.BeginInvoke(() => FooterStatusText.Text = $"Failed to apply: {ex.Message}");
+                }
+            });
 
             FooterStatusText.Text = hotkeyOk
                 ? $"Saved & applied at {DateTime.Now:HH:mm:ss}."

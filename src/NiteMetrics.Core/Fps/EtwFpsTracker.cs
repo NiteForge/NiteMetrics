@@ -199,7 +199,7 @@ public sealed unsafe class EtwFpsTracker : IDisposable
             {
                 Name = "NiteMetrics.NativeETW",
                 IsBackground = true,
-                Priority = ThreadPriority.BelowNormal
+                Priority = ThreadPriority.AboveNormal
             };
             _processingThread.Start();
         }

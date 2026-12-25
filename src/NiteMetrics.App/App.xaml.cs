@@ -206,8 +206,11 @@ public partial class App : Application
     public void ToggleOsd()
     {
         _settings.EnableOsd = !_settings.EnableOsd;
-        _settings.Save();
         SyncOsdFromSettings();
+        _ = Task.Run(() =>
+        {
+            try { _settings.Save(); } catch { }
+        });
     }
 
     public void ExitApplication()

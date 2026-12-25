@@ -129,6 +129,8 @@ internal sealed class Amd17Cpu : AmdCpu
         private float[] _pmTable = [];
         private DateTime _lastSampleTime = new(0);
         private uint _lastPwrValue;
+        private bool _hasCachedEnergyBaseUnit;
+        private double _cachedEnergyBaseUnit;
 
         public Processor(Hardware hardware)
         {
@@ -170,19 +172,25 @@ internal sealed class Amd17Cpu : AmdCpu
             if (cpuId == null)
                 return;
 
-            // MSRC001_0299
-            // TU [19:16]
-            // ESU [12:8] -> Unit 15.3 micro Joule per increment (default), 1/2^ESU micro Joule
-            // PU [3:0]
-            bool hasPowerUnit = _cpu._amdFamily17.ReadMsr(MSR_PWR_UNIT, out uint eax, out _, cpuId.Affinity);
-            int esu = (int)((eax >> 8) & 0x1F);
-            double energyBaseUnit = Math.Pow(0.5, esu);
-
+            // MSRC001_0299 (Power Unit is a boot-time constant — cache once to avoid extra MSR/affinity calls)
+            bool hasPowerUnit = _hasCachedEnergyBaseUnit;
+            double energyBaseUnit = _cachedEnergyBaseUnit;
+            if (!hasPowerUnit)
+            {
+                hasPowerUnit = _cpu._amdFamily17.ReadMsr(MSR_PWR_UNIT, out uint pwrUnitEax, out _, cpuId.Affinity);
+                if (hasPowerUnit)
+                {
+                    int esu = (int)((pwrUnitEax >> 8) & 0x1F);
+                    energyBaseUnit = Math.Pow(0.5, esu);
+                    _cachedEnergyBaseUnit = energyBaseUnit;
+                    _hasCachedEnergyBaseUnit = true;
+                }
+            }
 
             // MSRC001_029B
             // total_energy [31:0]
             DateTime sampleTime = DateTime.UtcNow;
-            bool hasTotalEnergy = _cpu._amdFamily17.ReadMsr(MSR_PKG_ENERGY_STAT, out eax, out _, cpuId.Affinity);
+            bool hasTotalEnergy = _cpu._amdFamily17.ReadMsr(MSR_PKG_ENERGY_STAT, out uint eax, out _, cpuId.Affinity);
 
             uint totalEnergy = eax;
 
@@ -194,63 +202,64 @@ internal sealed class Amd17Cpu : AmdCpu
             bool hasSmuSvi0TelPlane0 = false;
             bool hasSmuSvi0TelPlane1 = false;
 
+            bool lowLatency = HardwarePollingOptions.LowLatencyGamingMode;
+
             if (Mutexes.WaitPciBus(10))
             {
                 // THM_TCON_CUR_TMP
                 // CUR_TEMP [31:21]
                 bool hasTemperature = _cpu._amdFamily17.TryReadSmn(F17H_M01H_THM_TCON_CUR_TMP, out uint temperature);
 
-                // SVI0_TFN_PLANE0 [0]
-                // SVI0_TFN_PLANE1 [1]
-                hasSmuSvi0Tfn = _cpu._amdFamily17.TryReadSmn(F17H_M01H_SVI + 0x8, out smuSvi0Tfn);
-
                 bool supportsPerCcdTemperatures = false;
-
-                // TODO: find a better way because these will probably keep changing in the future.
-
-                uint sviPlane0Offset;
-                uint sviPlane1Offset;
-                switch (cpuId.Model)
-                {
-                    case 0x31: // Threadripper 3000.
-                        sviPlane0Offset = F17H_M01H_SVI + 0x14;
-                        sviPlane1Offset = F17H_M01H_SVI + 0x10;
-                        supportsPerCcdTemperatures = true;
-                        break;
-
-                    case 0x71: // Zen 2.
-                    case 0x21: // Zen 3.
-                        sviPlane0Offset = F17H_M01H_SVI + 0x10;
-                        sviPlane1Offset = F17H_M01H_SVI + 0xC;
-                        supportsPerCcdTemperatures = true;
-                        break;
-
-                    case 0x61: //Zen 4
-                    case 0x44: //Zen 5
-                        sviPlane0Offset = F17H_M01H_SVI + 0x10;
-                        sviPlane1Offset = F17H_M01H_SVI + 0xC;
-                        supportsPerCcdTemperatures = true;
-                        break;
-
-                    default: // Zen and Zen+.
-                        sviPlane0Offset = F17H_M01H_SVI + 0xC;
-                        sviPlane1Offset = F17H_M01H_SVI + 0x10;
-                        break;
-                }
-
-                // Zen 5 HEDT/server: family 0x1A models 0x00-0x2F (Turin / Shimada Peak).
-                // Threadripper 9970X is model 0x08. Desktop Granite Ridge is 0x40-0x4F (0x44 above).
                 bool isZen5Turin = cpuId.Family == 0x1A && cpuId.Model <= 0x2F;
-                if (isZen5Turin)
-                    supportsPerCcdTemperatures = true;
 
-                // SVI0_PLANE0_VDDCOR [24:16]
-                // SVI0_PLANE0_IDDCOR [7:0]
-                hasSmuSvi0TelPlane0 = _cpu._amdFamily17.TryReadSmn(sviPlane0Offset, out smuSvi0TelPlane0);
+                if (!lowLatency)
+                {
+                    // SVI0_TFN_PLANE0 [0]
+                    // SVI0_TFN_PLANE1 [1]
+                    hasSmuSvi0Tfn = _cpu._amdFamily17.TryReadSmn(F17H_M01H_SVI + 0x8, out smuSvi0Tfn);
 
-                // SVI0_PLANE1_VDDCOR [24:16]
-                // SVI0_PLANE1_IDDCOR [7:0]
-                hasSmuSvi0TelPlane1 = _cpu._amdFamily17.TryReadSmn(sviPlane1Offset, out smuSvi0TelPlane1);
+                    uint sviPlane0Offset;
+                    uint sviPlane1Offset;
+                    switch (cpuId.Model)
+                    {
+                        case 0x31: // Threadripper 3000.
+                            sviPlane0Offset = F17H_M01H_SVI + 0x14;
+                            sviPlane1Offset = F17H_M01H_SVI + 0x10;
+                            supportsPerCcdTemperatures = true;
+                            break;
+
+                        case 0x71: // Zen 2.
+                        case 0x21: // Zen 3.
+                            sviPlane0Offset = F17H_M01H_SVI + 0x10;
+                            sviPlane1Offset = F17H_M01H_SVI + 0xC;
+                            supportsPerCcdTemperatures = true;
+                            break;
+
+                        case 0x61: //Zen 4
+                        case 0x44: //Zen 5
+                            sviPlane0Offset = F17H_M01H_SVI + 0x10;
+                            sviPlane1Offset = F17H_M01H_SVI + 0xC;
+                            supportsPerCcdTemperatures = true;
+                            break;
+
+                        default: // Zen and Zen+.
+                            sviPlane0Offset = F17H_M01H_SVI + 0xC;
+                            sviPlane1Offset = F17H_M01H_SVI + 0x10;
+                            break;
+                    }
+
+                    if (isZen5Turin)
+                        supportsPerCcdTemperatures = true;
+
+                    // SVI0_PLANE0_VDDCOR [24:16]
+                    // SVI0_PLANE0_IDDCOR [7:0]
+                    hasSmuSvi0TelPlane0 = _cpu._amdFamily17.TryReadSmn(sviPlane0Offset, out smuSvi0TelPlane0);
+
+                    // SVI0_PLANE1_VDDCOR [24:16]
+                    // SVI0_PLANE1_IDDCOR [7:0]
+                    hasSmuSvi0TelPlane1 = _cpu._amdFamily17.TryReadSmn(sviPlane1Offset, out smuSvi0TelPlane1);
+                }
 
                 if (hasPowerUnit && hasTotalEnergy)
                 {
@@ -434,15 +443,15 @@ internal sealed class Amd17Cpu : AmdCpu
                 _cpu.ActivateSensor(_socVoltage);
             }
 
-            double timeStampCounterMultiplier = GetTimeStampCounterMultiplier(cpuId.Affinity);
-            if (timeStampCounterMultiplier > 0)
+            if (!lowLatency)
             {
-                _busClock.Value = (float)(_cpu.TimeStampCounterFrequency / timeStampCounterMultiplier);
-                _cpu.ActivateSensor(_busClock);
-            }
+                double timeStampCounterMultiplier = GetTimeStampCounterMultiplier(cpuId.Affinity);
+                if (timeStampCounterMultiplier > 0)
+                {
+                    _busClock.Value = (float)(_cpu.TimeStampCounterFrequency / timeStampCounterMultiplier);
+                    _cpu.ActivateSensor(_busClock);
+                }
 
-            if (!HardwarePollingOptions.LowLatencyGamingMode)
-            {
                 _pmTable = _cpu._smu.IsPmTableLayoutDefined() ? _cpu._smu.GetPmTable() : [];
 
                 foreach (KeyValuePair<KeyValuePair<uint, RyzenSMU.SmuSensorType>, Sensor> sensor in _smuSensors)

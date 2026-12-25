@@ -151,6 +151,27 @@ public sealed class HardwareSampler : IDisposable
         _gpuTemp = ResolveOverride(allHw, settings.GpuTempSensorId) ?? _gpuTemp;
         _gpuPower = ResolveOverride(allHw, settings.GpuPowerSensorId) ?? _gpuPower;
         _ramUsage = ResolveOverride(allHw, settings.RamUsageSensorId) ?? _ramUsage;
+
+        // Only poll hardware objects that actually own at least one bound sensor!
+        // Never waste cycles or trigger SMBus/PCI locks polling VirtualMemory, DIMM sticks, or unused sub-hardware.
+        var activeHardware = new HashSet<IHardware>();
+        void TrackOwner(ISensor? s)
+        {
+            if (s?.Hardware != null)
+                activeHardware.Add(s.Hardware);
+        }
+
+        TrackOwner(_cpuUsage);
+        TrackOwner(_cpuTemp);
+        TrackOwner(_cpuPower);
+        TrackOwner(_gpuUsage);
+        TrackOwner(_gpuTemp);
+        TrackOwner(_gpuPower);
+        TrackOwner(_ramUsage);
+        TrackOwner(_ramUsedGb);
+        TrackOwner(_ramAvailableGb);
+
+        _trackedHardware = activeHardware.Count > 0 ? activeHardware.ToArray() : flatList.ToArray();
     }
 
     public IReadOnlyList<SensorOption> GetAvailableSensors()

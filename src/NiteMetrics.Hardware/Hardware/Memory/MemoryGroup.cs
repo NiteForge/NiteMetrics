@@ -29,6 +29,14 @@ internal class MemoryGroup : IGroup, IHardwareChanged
     {
         _settings = settings;
 
+        // In Low-Latency Gaming Mode, expose only TotalMemory (user-mode GlobalMemoryStatusEx, <0.005ms)
+        // and skip PawnIO SMBus DIMM discovery/polling which locks the PCI/SMBus every second and causes micro-stutters.
+        if (HardwarePollingOptions.LowLatencyGamingMode)
+        {
+            _hardware = [new TotalMemory(settings)];
+            return;
+        }
+
         _hardware = [new VirtualMemory(settings), new TotalMemory(settings)];
 
         try

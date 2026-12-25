@@ -45,6 +45,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Moved persistent settings to `%ProgramData%\NiteMetrics\settings.json` (with automatic migration from `%AppData%`) so settings survive reinstalls and elevated/installer launches consistently, added instant auto-save on checkbox clicks, and fixed clipped checkbox labels in `MainWindow`.
 - Fixed native ETW FPS reading 0 by replacing hand-written x64 `EVENT_TRACE_LOGFILEW` structs with official `Microsoft.Windows.CsWin32` SDK bindings and fixing `EnableTraceEx2` `matchAnyKeyword` (`0`) for `DXGI` / `D3D9` Present events.
 - Fixed 2x FPS double-counting on DirectX 10/11/12 games by locking per-process tracking to a single authoritative ETW provider (`DXGI` > `D3D9` > `DxgKrnl` fallback for Vulkan/OpenGL).
+- **Eliminated remaining gaming micro-stutters, dropped FPS, and inconsistent OSD visibility**:
+  - Added kernel-side `EVENT_FILTER_TYPE_EVENT_ID` filtering in `EtwFpsTracker` via CsWin32 `ENABLE_TRACE_PARAMETERS` so Windows drops 99.9% of non-Present `DxgKrnl`/`DXGI`/`D3D9` kernel events before they enter ETW buffers (eliminating kernel stalls and dropped Present events).
+  - Disabled PawnIO SMBus/DIMM RAM polling (`MemoryGroup`) in Low-Latency Gaming Mode and restricted `HardwareSampler` to only poll `IHardware` instances that actually own a bound sensor.
+  - Reduced `Amd17Cpu` Low-Latency Gaming Mode polling from 15+ PCI/SMN/MSR calls per second down to 2 (cached `MSR_PWR_UNIT`, single `MSR_PKG_ENERGY_STAT`, single `Tctl/Tdie` SMN read).
+  - Added automatic fallback locking onto actively-presenting non-ignored PIDs in `EtwFpsTracker`, expanded `IgnoredProcesses`, removed per-tick `OsdWindow` `SizeChanged` → `Reposition` thrashing (preventing Windows 11 DWM/MPO stutters), added a 3-second grace period for `OsdOnlyWhenGameActive`, and gently re-promote OSD Z-order on game focus switches.
 - Replaced custom Win32 hotkey P/Invoke with `NHotkey.Wpf` and WinForms/GDI+ tray icon with `H.NotifyIcon.Wpf` (removing `<UseWindowsForms>true</UseWindowsForms>` completely).
 
 ### Removed

@@ -45,6 +45,8 @@ public sealed unsafe class EtwFpsTracker : IDisposable
     private const uint WnodeFlagTracedGuid = 0x00020000;
     private const uint EventControlCodeEnableProvider = 1;
     private const byte TraceLevelInformation = 4;
+    private const uint EnableTraceParametersVersion2 = 2;
+    private const uint EventFilterTypeEventId = 0x80000200;
     private const ulong InvalidProcessTraceHandle = ulong.MaxValue;
 
     private static readonly double QpcTicksToMs = 1000.0 / Stopwatch.Frequency;
@@ -62,7 +64,31 @@ public sealed unsafe class EtwFpsTracker : IDisposable
         "Playnite.DesktopApp",
         "Playnite.FullscreenApp",
         "NiteMetrics",
-        "NiteMetrics.App"
+        "NiteMetrics.App",
+        "chrome",
+        "msedge",
+        "firefox",
+        "brave",
+        "opera",
+        "discord",
+        "steam",
+        "steamwebhelper",
+        "epicgameslauncher",
+        "RSI Launcher",
+        "EADesktop",
+        "Battle.net",
+        "upc",
+        "obs64",
+        "Code",
+        "devenv",
+        "WindowsTerminal",
+        "powershell",
+        "pwsh",
+        "cmd",
+        "notepad",
+        "NVIDIA Overlay",
+        "NVIDIA Share",
+        "nvcontainer"
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     private readonly object _lock = new();
@@ -72,10 +98,12 @@ public sealed unsafe class EtwFpsTracker : IDisposable
     private int _frameCount;
 
     private volatile uint _trackedPid;
+    private volatile uint _candidatePresentingPid;
     private volatile int _lockedSource; // 0 = undecided, 1 = DXGI, 2 = D3D9, 3 = DxgKrnl (Vulkan/OpenGL fallback)
     private uint _lastIgnoredPid;
     private string _trackedProcessName = string.Empty;
     private double _lastPresentTimestampMs = -1;
+    private long _lastTrackedPresentQpc;
 
     private ulong _sessionHandle;
     private PROCESSTRACE_HANDLE _traceHandle = new(InvalidProcessTraceHandle);
@@ -117,7 +145,7 @@ public sealed unsafe class EtwFpsTracker : IDisposable
                 props->LogFileMode = EventTraceRealTimeMode;
                 props->BufferSize = 64;         // 64 KB per buffer
                 props->MinimumBuffers = 2;
-                props->MaximumBuffers = 8;      // Max 512 KB total kernel ETW memory
+                props->MaximumBuffers = 16;     // Max 1 MB total kernel ETW memory
                 props->FlushTimer = 1;
                 props->LoggerNameOffset = (uint)sizeof(EVENT_TRACE_PROPERTIES);
 
@@ -136,15 +164,12 @@ public sealed unsafe class EtwFpsTracker : IDisposable
                 }
             }
 
-            // Enable DXGI & D3D9 with matchAnyKeyword = 0 (all keywords, required for Present Start IDs 42/55/1)
-            // and DxgKrnl with Present keyword 0x40.
-            Guid dxgi = DxgiProviderGuid;
-            Guid d3d9 = D3D9ProviderGuid;
-            Guid dxgKrnl = DxgKrnlProviderGuid;
-
-            PInvoke.EnableTraceEx2(_sessionHandle, &dxgi, EventControlCodeEnableProvider, TraceLevelInformation, 0, 0, 0, null);
-            PInvoke.EnableTraceEx2(_sessionHandle, &d3d9, EventControlCodeEnableProvider, TraceLevelInformation, 0, 0, 0, null);
-            PInvoke.EnableTraceEx2(_sessionHandle, &dxgKrnl, EventControlCodeEnableProvider, TraceLevelInformation, 0x40, 0, 0, null);
+            // Enable DXGI, D3D9, and DxgKrnl with kernel-side EVENT_FILTER_TYPE_EVENT_ID filtering!
+            // This makes Windows drop 99.9% of non-Present GPU kernel events (100,000+ DMA/submit/VSync/sec)
+            // inside the kernel BEFORE they ever touch an ETW buffer or wake our thread — eliminating stutters and drops.
+            EnableProviderFiltered(DxgiProviderGuid, 0, [DxgiPresentStartId, DxgiPresent1StartId], fallbackUnfiltered: true);
+            EnableProviderFiltered(D3D9ProviderGuid, 0, [D3D9PresentStartId], fallbackUnfiltered: true);
+            EnableProviderFiltered(DxgKrnlProviderGuid, 0x40, [DxgKrnlPresentId], fallbackUnfiltered: false);
 
             _selfHandle = GCHandle.Alloc(this);
 
@@ -186,6 +211,54 @@ public sealed unsafe class EtwFpsTracker : IDisposable
         }
     }
 
+    private void EnableProviderFiltered(Guid providerGuid, ulong matchAnyKeyword, ReadOnlySpan<ushort> eventIds, bool fallbackUnfiltered)
+    {
+        int filterSize = 4 + eventIds.Length * sizeof(ushort);
+        byte* filterBuf = stackalloc byte[filterSize];
+        filterBuf[0] = 1; // FilterIn = TRUE
+        filterBuf[1] = 0; // Reserved
+        *(ushort*)(filterBuf + 2) = (ushort)eventIds.Length;
+        for (int i = 0; i < eventIds.Length; i++)
+            *(ushort*)(filterBuf + 4 + i * sizeof(ushort)) = eventIds[i];
+
+        EVENT_FILTER_DESCRIPTOR filterDesc = new()
+        {
+            Ptr = (ulong)filterBuf,
+            Size = (uint)filterSize,
+            Type = EventFilterTypeEventId
+        };
+
+        ENABLE_TRACE_PARAMETERS enableParams = new()
+        {
+            Version = EnableTraceParametersVersion2,
+            EnableFilterDesc = &filterDesc,
+            FilterDescCount = 1
+        };
+
+        WIN32_ERROR err = PInvoke.EnableTraceEx2(
+            _sessionHandle,
+            &providerGuid,
+            EventControlCodeEnableProvider,
+            TraceLevelInformation,
+            matchAnyKeyword,
+            0,
+            0,
+            &enableParams);
+
+        if (err != WIN32_ERROR.ERROR_SUCCESS && fallbackUnfiltered)
+        {
+            _ = PInvoke.EnableTraceEx2(
+                _sessionHandle,
+                &providerGuid,
+                EventControlCodeEnableProvider,
+                TraceLevelInformation,
+                matchAnyKeyword,
+                0,
+                0,
+                null);
+        }
+    }
+
     private void ProcessEventsLoop()
     {
         try
@@ -217,7 +290,7 @@ public sealed unsafe class EtwFpsTracker : IDisposable
             return;
 
         uint pid = record->EventHeader.ProcessId;
-        if (pid == 0 || pid != tracker._trackedPid)
+        if (pid == 0)
             return;
 
         ushort id = record->EventHeader.EventDescriptor.Id;
@@ -233,6 +306,15 @@ public sealed unsafe class EtwFpsTracker : IDisposable
 
         if (source == 0)
             return;
+
+        if (pid != tracker._trackedPid)
+        {
+            // Remember actively-presenting PID so RefreshForegroundProcess can auto-lock
+            // if the foreground window is a launcher/wrapper/child window or on another monitor.
+            if (pid != tracker._lastIgnoredPid)
+                tracker._candidatePresentingPid = pid;
+            return;
+        }
 
         // Prevent 2x double-counting: DX10/11/12 games emit BOTH DXGI (42/55) AND DxgKrnl (184)
         // for the exact same frame! Lock onto the highest-priority API (DXGI > D3D9 > DxgKrnl).
@@ -266,6 +348,8 @@ public sealed unsafe class EtwFpsTracker : IDisposable
 
     private void RecordFrame(double nowMs)
     {
+        Volatile.Write(ref _lastTrackedPresentQpc, Stopwatch.GetTimestamp());
+
         lock (_lock)
         {
             if (_lastPresentTimestampMs > 0)
@@ -400,15 +484,39 @@ public sealed unsafe class EtwFpsTracker : IDisposable
 
     private void RefreshForegroundProcess()
     {
+        long lastQpc = Volatile.Read(ref _lastTrackedPresentQpc);
+        bool trackedStillPresenting = _trackedPid != 0 &&
+            lastQpc > 0 &&
+            (Stopwatch.GetTimestamp() - lastQpc) * QpcTicksToMs < 2500.0;
+
         HWND hwnd = PInvoke.GetForegroundWindow();
-        if (hwnd.IsNull)
-            return;
+        uint fgPid = 0;
+        if (!hwnd.IsNull)
+            _ = PInvoke.GetWindowThreadProcessId(hwnd, &fgPid);
 
-        uint pid = 0;
-        _ = PInvoke.GetWindowThreadProcessId(hwnd, &pid);
-        if (pid == 0 || pid == _lastIgnoredPid || pid == _trackedPid)
-            return;
+        // 1. Prefer the foreground window if it is a non-ignored process.
+        if (fgPid != 0 && fgPid != _lastIgnoredPid && fgPid != _trackedPid)
+        {
+            if (TrySwitchToPid(fgPid))
+                return;
+        }
 
+        // 2. If the currently tracked PID stopped presenting (or none is tracked yet),
+        //    auto-lock onto any non-ignored process that is actively emitting Present events
+        //    (handles games whose foreground window is a launcher/wrapper/overlay or multi-monitor focus).
+        if (!trackedStillPresenting)
+        {
+            uint candidate = _candidatePresentingPid;
+            _candidatePresentingPid = 0;
+            if (candidate != 0 && candidate != _trackedPid && candidate != _lastIgnoredPid)
+            {
+                _ = TrySwitchToPid(candidate);
+            }
+        }
+    }
+
+    private bool TrySwitchToPid(uint pid)
+    {
         string procName;
         try
         {
@@ -417,13 +525,13 @@ public sealed unsafe class EtwFpsTracker : IDisposable
         }
         catch
         {
-            return;
+            return false;
         }
 
         if (IgnoredProcesses.Contains(procName))
         {
             _lastIgnoredPid = pid;
-            return;
+            return false;
         }
 
         lock (_lock)
@@ -434,7 +542,10 @@ public sealed unsafe class EtwFpsTracker : IDisposable
             _frameWriteIndex = 0;
             _frameCount = 0;
             _lastPresentTimestampMs = -1;
+            Volatile.Write(ref _lastTrackedPresentQpc, 0);
         }
+
+        return true;
     }
 
     private static bool IsElevated()

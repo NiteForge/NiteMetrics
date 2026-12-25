@@ -36,6 +36,9 @@ public partial class OsdWindow : Window
     private SolidColorBrush _separatorBrush = new(Color.FromArgb(140, 118, 224, 0));
     private IntPtr _hwnd;
     private IntPtr _lastMonitor;
+    private IntPtr _lastForegroundHwnd;
+    private double _lastPositionedWidth;
+    private DateTime _lastActiveFpsUtc = DateTime.MinValue;
     private string _lastRenderedKey = string.Empty;
 
     // Pre-allocated inline runs — updated in-place with zero visual tree churn.
@@ -61,8 +64,11 @@ public partial class OsdWindow : Window
         _settings = settings;
 
         ApplyAppearance(_settings);
-        SizeChanged += (_, _) => Reposition(force: false);
-        Loaded += (_, _) => PromoteTopMost();
+        Loaded += (_, _) =>
+        {
+            Reposition(force: true);
+            PromoteTopMost(show: true);
+        };
 
         _engine.SnapshotUpdated += OnSnapshotUpdated;
         if (_engine.Latest is { } latest)
@@ -85,12 +91,16 @@ public partial class OsdWindow : Window
         base.OnClosed(e);
     }
 
-    public void PromoteTopMost()
+    public void PromoteTopMost(bool show = false)
     {
         if (_hwnd == IntPtr.Zero)
             return;
 
-        SetWindowPos(_hwnd, HwndTopMost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate | SwpShowWindow);
+        uint flags = SwpNoMove | SwpNoSize | SwpNoActivate;
+        if (show)
+            flags |= SwpShowWindow;
+
+        SetWindowPos(_hwnd, HwndTopMost, 0, 0, 0, 0, flags);
     }
 
     public void ApplyAppearance(NiteMetricsSettings settings)
@@ -165,7 +175,12 @@ public partial class OsdWindow : Window
         var hw = view.Hardware;
         var fps = view.Fps;
 
-        if (_settings.OsdOnlyWhenGameActive && (!fps.Fps.HasValue || fps.Fps.Value <= 0))
+        bool hasActiveFps = fps.Fps.HasValue && fps.Fps.Value > 0;
+        if (hasActiveFps)
+            _lastActiveFpsUtc = DateTime.UtcNow;
+
+        // 3-second grace period prevents OSD flicker during loading screens or brief alt-tab transitions.
+        if (_settings.OsdOnlyWhenGameActive && !hasActiveFps && (DateTime.UtcNow - _lastActiveFpsUtc).TotalSeconds > 3.0)
         {
             if (Visibility == Visibility.Visible)
                 Visibility = Visibility.Hidden;
@@ -204,15 +219,22 @@ public partial class OsdWindow : Window
             _latVal.Text = latText;
         }
 
-        // Only reposition / re-promote Z-order when monitor changes or visibility just toggled —
-        // NEVER call SetWindowPos every second (prevents Windows 11 DWM / MPO stutters!).
+        // Only reposition / re-promote Z-order when monitor or foreground window changes or visibility just toggled —
+        // NEVER resize/move every second on 1px text jitter (prevents Windows 11 DWM / MPO stutters!).
         IntPtr fg = GetForegroundWindow();
         IntPtr curMon = MonitorFromWindow(fg, MonitorDefaultToPrimary);
-        if (becameVisible || curMon != _lastMonitor)
+        bool widthShiftedSignificantly = ActualWidth > 0 && Math.Abs(ActualWidth - _lastPositionedWidth) > 48;
+        if (becameVisible || curMon != _lastMonitor || widthShiftedSignificantly)
         {
             _lastMonitor = curMon;
+            _lastForegroundHwnd = fg;
             Reposition(force: true);
-            PromoteTopMost();
+            PromoteTopMost(show: becameVisible);
+        }
+        else if (fg != IntPtr.Zero && fg != _hwnd && fg != _lastForegroundHwnd)
+        {
+            _lastForegroundHwnd = fg;
+            PromoteTopMost(show: false);
         }
     }
 
@@ -225,6 +247,7 @@ public partial class OsdWindow : Window
         Rect bounds = GetActiveMonitorDipBounds();
         double w = ActualWidth > 0 ? ActualWidth : 420;
         double h = ActualHeight > 0 ? ActualHeight : 32;
+        _lastPositionedWidth = w;
 
         switch (_settings.OsdPosition)
         {

@@ -219,14 +219,12 @@ public partial class OsdWindow : Window
             _latVal.Text = latText;
         }
 
-        // Only reposition / re-promote Z-order when monitor or foreground window changes or visibility just toggled —
-        // NEVER resize/move every second on 1px text jitter (prevents Windows 11 DWM / MPO stutters!).
+        // Keep the OSD anchored on its current monitor (never chase foreground windows across monitors!).
+        // Only reposition on initial show or major width changes, and gently re-promote Z-order when focus changes.
         IntPtr fg = GetForegroundWindow();
-        IntPtr curMon = MonitorFromWindow(fg, MonitorDefaultToPrimary);
         bool widthShiftedSignificantly = ActualWidth > 0 && Math.Abs(ActualWidth - _lastPositionedWidth) > 48;
-        if (becameVisible || curMon != _lastMonitor || widthShiftedSignificantly)
+        if (becameVisible || widthShiftedSignificantly)
         {
-            _lastMonitor = curMon;
             _lastForegroundHwnd = fg;
             Reposition(force: true);
             PromoteTopMost(show: becameVisible);
@@ -282,10 +280,14 @@ public partial class OsdWindow : Window
     {
         try
         {
-            IntPtr fg = GetForegroundWindow();
-            IntPtr hMon = MonitorFromWindow(fg, MonitorDefaultToPrimary);
+            // Lock onto the primary monitor once and never jump across monitors when clicking secondary screens.
+            if (_lastMonitor == IntPtr.Zero)
+            {
+                _lastMonitor = MonitorFromWindow(IntPtr.Zero, MonitorDefaultToPrimary);
+            }
+
             var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
-            if (hMon != IntPtr.Zero && GetMonitorInfoW(hMon, ref mi))
+            if (_lastMonitor != IntPtr.Zero && GetMonitorInfoW(_lastMonitor, ref mi))
             {
                 DpiScale dpi = VisualTreeHelper.GetDpi(this);
                 double scaleX = dpi.DpiScaleX > 0 ? dpi.DpiScaleX : 1.0;

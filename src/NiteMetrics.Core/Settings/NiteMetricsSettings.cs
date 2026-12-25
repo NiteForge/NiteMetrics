@@ -42,6 +42,8 @@ public sealed class NiteMetricsSettings
     public string? GpuPowerSensorId { get; set; }
     public string? RamUsageSensorId { get; set; }
 
+    private static readonly object SaveLock = new();
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true
@@ -90,11 +92,16 @@ public sealed class NiteMetricsSettings
     public void Save(string? path = null)
     {
         path ??= DefaultSettingsPath;
-        string? dir = Path.GetDirectoryName(path);
-        if (!string.IsNullOrEmpty(dir))
-            Directory.CreateDirectory(dir);
+        lock (SaveLock)
+        {
+            string? dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir))
+                Directory.CreateDirectory(dir);
 
-        string json = JsonSerializer.Serialize(this, JsonOptions);
-        File.WriteAllText(path, json);
+            string json = JsonSerializer.Serialize(this, JsonOptions);
+            string tmpPath = $"{path}.{Guid.NewGuid():N}.tmp";
+            File.WriteAllText(tmpPath, json);
+            File.Move(tmpPath, path, overwrite: true);
+        }
     }
 }

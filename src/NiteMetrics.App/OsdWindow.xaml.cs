@@ -29,9 +29,11 @@ public partial class OsdWindow : Window
     private const uint SwpNoActivate = 0x0010;
     private const uint SwpShowWindow = 0x0040;
     private const uint MonitorDefaultToPrimary = 1;
+    private const int SwHide = 0;
 
     private readonly TelemetryEngine _engine;
     private NiteMetricsSettings _settings;
+    private bool _isEnabled = true;
     private SolidColorBrush _accentBrush = new(Color.FromRgb(118, 224, 0));
     private SolidColorBrush _separatorBrush = new(Color.FromArgb(140, 118, 224, 0));
     private IntPtr _hwnd;
@@ -56,6 +58,7 @@ public partial class OsdWindow : Window
     private readonly Run _sep4 = new("  |  ");
     private readonly Run _latLabel = new("LAT ");
     private readonly Run _latVal = new("—") { FontWeight = FontWeights.Bold };
+    private readonly Run _sep5 = new("  |  ");
 
     public OsdWindow(TelemetryEngine engine, NiteMetricsSettings settings)
     {
@@ -89,6 +92,33 @@ public partial class OsdWindow : Window
     {
         _engine.SnapshotUpdated -= OnSnapshotUpdated;
         base.OnClosed(e);
+    }
+
+    public void SetOsdEnabled(bool enabled)
+    {
+        if (_isEnabled == enabled)
+            return;
+
+        _isEnabled = enabled;
+        if (!enabled)
+        {
+            _engine.SnapshotUpdated -= OnSnapshotUpdated;
+            if (_hwnd != IntPtr.Zero)
+                ShowWindow(_hwnd, SwHide);
+            Visibility = Visibility.Hidden;
+        }
+        else
+        {
+            _engine.SnapshotUpdated -= OnSnapshotUpdated;
+            _engine.SnapshotUpdated += OnSnapshotUpdated;
+            if (_engine.Latest is { } latest)
+                RenderMetrics(latest);
+            else
+            {
+                Visibility = Visibility.Visible;
+                PromoteTopMost(show: true);
+            }
+        }
     }
 
     public void PromoteTopMost(bool show = false)
@@ -127,9 +157,16 @@ public partial class OsdWindow : Window
         OsdText.Foreground = _accentBrush;
 
         byte bgAlpha = (byte)Math.Clamp(Math.Round(settings.OsdBackgroundOpacity * 255.0), 0, 255);
-        OsdContainer.Background = bgAlpha == 0
-            ? System.Windows.Media.Brushes.Transparent
-            : new SolidColorBrush(Color.FromArgb(bgAlpha, 12, 14, 20));
+        if (bgAlpha == 0)
+        {
+            OsdContainer.Background = System.Windows.Media.Brushes.Transparent;
+        }
+        else
+        {
+            var bgBrush = new SolidColorBrush(Color.FromArgb(bgAlpha, 12, 14, 20));
+            bgBrush.Freeze();
+            OsdContainer.Background = bgBrush;
+        }
 
         RebuildInlines();
         _lastRenderedKey = string.Empty;
@@ -162,16 +199,22 @@ public partial class OsdWindow : Window
         if (_settings.OsdShowGpu) AppendPair(_sep2, _gpuLabel, _gpuVal);
         if (_settings.OsdShowCpu) AppendPair(_sep3, _cpuLabel, _cpuVal);
         if (_settings.OsdShowRam) AppendPair(_sep4, _ramLabel, _ramVal);
-        if (_settings.OsdShowFrametime) AppendPair(new Run("  |  ") { Foreground = _separatorBrush }, _latLabel, _latVal);
+        if (_settings.OsdShowFrametime) AppendPair(_sep5, _latLabel, _latVal);
     }
 
     private void OnSnapshotUpdated(LiveTelemetryView view)
     {
+        if (!_isEnabled)
+            return;
+
         Dispatcher.BeginInvoke(() => RenderMetrics(view));
     }
 
     private void RenderMetrics(LiveTelemetryView view)
     {
+        if (!_isEnabled)
+            return;
+
         var hw = view.Hardware;
         var fps = view.Fps;
 
@@ -183,7 +226,11 @@ public partial class OsdWindow : Window
         if (_settings.OsdOnlyWhenGameActive && !hasActiveFps && (DateTime.UtcNow - _lastActiveFpsUtc).TotalSeconds > 3.0)
         {
             if (Visibility == Visibility.Visible)
+            {
+                if (_hwnd != IntPtr.Zero)
+                    ShowWindow(_hwnd, SwHide);
                 Visibility = Visibility.Hidden;
+            }
             return;
         }
 
@@ -332,6 +379,10 @@ public partial class OsdWindow : Window
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
     [LibraryImport("user32.dll")]
     private static partial IntPtr GetForegroundWindow();

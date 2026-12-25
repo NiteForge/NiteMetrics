@@ -27,6 +27,17 @@ public static class UpdateCheckService
     private const string ReleasesPageUrl = "https://github.com/NiteForge/NiteMetrics/releases";
     private const string AllowedDownloadPrefix = "https://github.com/NiteForge/NiteMetrics/releases/download/";
 
+    private static readonly HttpClient SharedHttp = CreateSharedHttpClient();
+
+    private static HttpClient CreateSharedHttpClient()
+    {
+        var handler = new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(2) };
+        var http = new HttpClient(handler, disposeHandler: true) { Timeout = TimeSpan.FromMinutes(5) };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd($"NiteMetrics/{CurrentVersionString}");
+        http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+        return http;
+    }
+
     public static Version CurrentAppVersion =>
         Assembly.GetExecutingAssembly().GetName().Version is { } v
             ? new Version(v.Major, v.Minor, Math.Max(0, v.Build))
@@ -41,8 +52,9 @@ public static class UpdateCheckService
 
         try
         {
-            using var http = CreateHttpClient(TimeSpan.FromSeconds(10));
-            using HttpResponseMessage response = await http.GetAsync(LatestReleaseApiUrl, ct).ConfigureAwait(false);
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(10));
+            using HttpResponseMessage response = await SharedHttp.GetAsync(LatestReleaseApiUrl, timeoutCts.Token).ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
                 return new UpdateCheckResult(false, currentStr, currentStr, ReleasesPageUrl, null, null, $"Up to date (v{currentStr}).");
@@ -120,6 +132,14 @@ public static class UpdateCheckService
             return (false, "No Setup installer asset found in release — opened GitHub release page.");
         }
 
+        // Fail-closed: never silently execute an elevated installer without a published SHA256SUMS.txt.
+        if (string.IsNullOrEmpty(update.Sha256SumsUrl) ||
+            !update.Sha256SumsUrl.StartsWith(AllowedDownloadPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            OpenReleaseUrl(update.ReleaseUrl);
+            return (false, "Release is missing SHA256SUMS.txt — opened GitHub release page for manual verification.");
+        }
+
         string updatesDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
             "NiteMetrics",
@@ -127,31 +147,32 @@ public static class UpdateCheckService
         Directory.CreateDirectory(updatesDir);
 
         string fileName = Path.GetFileName(new Uri(update.SetupDownloadUrl).AbsolutePath);
-        string installerPath = Path.Combine(updatesDir, fileName);
+        if (string.IsNullOrWhiteSpace(fileName) ||
+            !fileName.StartsWith("NiteMetrics-Setup-", StringComparison.OrdinalIgnoreCase) ||
+            !fileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            OpenReleaseUrl(update.ReleaseUrl);
+            return (false, "Unexpected installer filename — opened GitHub release page.");
+        }
+
+        string installerPath = Path.Combine(updatesDir, $"{Path.GetFileNameWithoutExtension(fileName)}_{Guid.NewGuid():N}.exe");
 
         try
         {
-            using var http = CreateHttpClient(TimeSpan.FromMinutes(5));
-
             onStatus?.Invoke($"Downloading NiteMetrics v{update.LatestVersion}...");
-            using (HttpResponseMessage resp = await http.GetAsync(update.SetupDownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+            using (HttpResponseMessage resp = await SharedHttp.GetAsync(update.SetupDownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
             {
                 resp.EnsureSuccessStatusCode();
-                await using FileStream fs = new(installerPath, FileMode.Create, FileAccess.Write, FileShare.None);
+                await using FileStream fs = new(installerPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
                 await resp.Content.CopyToAsync(fs, ct).ConfigureAwait(false);
             }
 
-            // Optional SHA-256 verification when SHA256SUMS.txt is published in the release.
-            if (!string.IsNullOrEmpty(update.Sha256SumsUrl) &&
-                update.Sha256SumsUrl.StartsWith(AllowedDownloadPrefix, StringComparison.OrdinalIgnoreCase))
+            onStatus?.Invoke("Verifying SHA-256 checksum...");
+            string sumsText = await SharedHttp.GetStringAsync(update.Sha256SumsUrl, ct).ConfigureAwait(false);
+            if (!VerifySha256(installerPath, fileName, sumsText))
             {
-                onStatus?.Invoke("Verifying SHA-256 checksum...");
-                string sumsText = await http.GetStringAsync(update.Sha256SumsUrl, ct).ConfigureAwait(false);
-                if (!VerifySha256(installerPath, fileName, sumsText))
-                {
-                    try { File.Delete(installerPath); } catch { }
-                    return (false, "Update aborted: SHA-256 checksum mismatch.");
-                }
+                try { File.Delete(installerPath); } catch { }
+                return (false, "Update aborted: SHA-256 checksum mismatch or missing entry.");
             }
 
             onStatus?.Invoke($"Installing NiteMetrics v{update.LatestVersion}...");
@@ -188,7 +209,7 @@ public static class UpdateCheckService
         }
 
         if (string.IsNullOrEmpty(expectedHex))
-            return true; // File not listed in sums; allow.
+            return false; // Fail-closed: require an explicit SHA-256 entry for the installer.
 
         using FileStream fs = File.OpenRead(filePath);
         byte[] hash = SHA256.HashData(fs);
@@ -205,13 +226,5 @@ public static class UpdateCheckService
         }
 
         Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-    }
-
-    private static HttpClient CreateHttpClient(TimeSpan timeout)
-    {
-        var http = new HttpClient { Timeout = timeout };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd($"NiteMetrics/{CurrentVersionString}");
-        http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
-        return http;
     }
 }

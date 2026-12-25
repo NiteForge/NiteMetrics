@@ -38,7 +38,7 @@ public partial class App : Application
 
         InitializeTrayIcon();
 
-        _hotkeyService = new GlobalHotkeyService(() => Dispatcher.BeginInvoke(ToggleOsd));
+        _hotkeyService = new GlobalHotkeyService(ToggleOsd);
         SyncOsdFromSettings();
 
         bool startMinimized = _settings.StartMinimized || e.Args.Any(a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
@@ -176,9 +176,9 @@ public partial class App : Application
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false, compacting: true);
     }
 
-    public bool SyncOsdFromSettings()
+    public bool SyncOsdFromSettings(bool reregisterHotkey = true)
     {
-        bool hotkeyOk = _hotkeyService?.Register(_settings.OsdHotkey) ?? true;
+        bool hotkeyOk = !reregisterHotkey || (_hotkeyService?.Register(_settings.OsdHotkey) ?? true);
 
         if (_settings.EnableOsd && _engine != null)
         {
@@ -186,18 +186,18 @@ public partial class App : Application
             {
                 _osdWindow = new OsdWindow(_engine, _settings);
                 _osdWindow.Show();
-                _osdWindow.PromoteTopMost();
+                _osdWindow.PromoteTopMost(show: true);
             }
             else
             {
                 _osdWindow.ApplyAppearance(_settings);
-                _osdWindow.PromoteTopMost();
+                _osdWindow.SetOsdEnabled(true);
             }
         }
         else if (_osdWindow != null)
         {
-            _osdWindow.Close();
-            _osdWindow = null;
+            // Hide immediately via Win32 ShowWindow instead of tearing down & recreating the WPF HWND.
+            _osdWindow.SetOsdEnabled(false);
         }
 
         return hotkeyOk;
@@ -206,7 +206,7 @@ public partial class App : Application
     public void ToggleOsd()
     {
         _settings.EnableOsd = !_settings.EnableOsd;
-        SyncOsdFromSettings();
+        SyncOsdFromSettings(reregisterHotkey: false);
         _ = Task.Run(() =>
         {
             try { _settings.Save(); } catch { }

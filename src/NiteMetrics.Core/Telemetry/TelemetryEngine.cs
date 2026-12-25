@@ -24,6 +24,12 @@ public sealed class TelemetryEngine : IDisposable
     private Thread? _loopThread;
     private HardwareSample _lastHardwareSample;
     private long _lastHardwareSampleTs;
+    private bool _appliedEnableCpu;
+    private bool _appliedEnableGpu;
+    private bool _appliedEnableMemory;
+    private bool _appliedEnableMotherboard;
+    private bool _appliedEnableEtwFps;
+    private bool _appliedLowLatency;
     private bool _disposed;
 
     public TelemetryEngine(NiteMetricsSettings settings)
@@ -50,6 +56,13 @@ public sealed class TelemetryEngine : IDisposable
             if (_disposed || _cts != null)
                 return;
 
+            _appliedEnableCpu = _settings.EnableCpu;
+            _appliedEnableGpu = _settings.EnableGpu;
+            _appliedEnableMemory = _settings.EnableMemory;
+            _appliedEnableMotherboard = _settings.EnableMotherboard;
+            _appliedEnableEtwFps = _settings.EnableEtwFps;
+            _appliedLowLatency = _settings.LowLatencyGamingMode;
+
             _sampler.Open(_settings);
             HardwareInitialized?.Invoke();
 
@@ -70,26 +83,46 @@ public sealed class TelemetryEngine : IDisposable
 
     public void ApplySettings(NiteMetricsSettings updated)
     {
-        bool hardwareGroupsChanged =
-            updated.EnableCpu != _settings.EnableCpu ||
-            updated.EnableGpu != _settings.EnableGpu ||
-            updated.EnableMemory != _settings.EnableMemory ||
-            updated.EnableMotherboard != _settings.EnableMotherboard;
-
-        bool etwChanged = updated.EnableEtwFps != _settings.EnableEtwFps;
-        _settings = updated;
-
-        if (hardwareGroupsChanged)
-            _sampler.Open(_settings);
-        else
-            _sampler.RebindSensors(_settings);
-
-        if (etwChanged)
+        lock (_lifecycleLock)
         {
-            if (_settings.EnableEtwFps)
-                _fpsTracker.Start();
+            if (_disposed)
+                return;
+
+            bool hardwareGroupsChanged =
+                updated.EnableCpu != _appliedEnableCpu ||
+                updated.EnableGpu != _appliedEnableGpu ||
+                updated.EnableMemory != _appliedEnableMemory ||
+                updated.EnableMotherboard != _appliedEnableMotherboard ||
+                updated.LowLatencyGamingMode != _appliedLowLatency;
+
+            bool etwChanged = updated.EnableEtwFps != _appliedEnableEtwFps;
+
+            _settings = updated;
+            _appliedEnableCpu = updated.EnableCpu;
+            _appliedEnableGpu = updated.EnableGpu;
+            _appliedEnableMemory = updated.EnableMemory;
+            _appliedEnableMotherboard = updated.EnableMotherboard;
+            _appliedEnableEtwFps = updated.EnableEtwFps;
+            _appliedLowLatency = updated.LowLatencyGamingMode;
+
+            if (hardwareGroupsChanged)
+            {
+                _sampler.Open(_settings);
+                _lastHardwareSampleTs = 0;
+                HardwareInitialized?.Invoke();
+            }
             else
-                _fpsTracker.Stop();
+            {
+                _sampler.RebindSensors(_settings);
+            }
+
+            if (etwChanged)
+            {
+                if (_settings.EnableEtwFps)
+                    _fpsTracker.Start();
+                else
+                    _fpsTracker.Stop();
+            }
         }
     }
 

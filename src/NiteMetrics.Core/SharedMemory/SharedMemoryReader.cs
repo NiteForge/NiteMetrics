@@ -8,13 +8,13 @@ namespace NiteMetrics.Core.SharedMemory;
 /// </summary>
 public static class SharedMemoryReader
 {
-    public static bool TryRead(out NiteMetricsSnapshot snapshot, int maxRetries = 4)
+    public static bool TryRead(out NiteMetricsSnapshot snapshot, int maxRetries = 4, string mapName = NiteMetricsSnapshot.MapName)
     {
         snapshot = default;
         try
         {
             using MemoryMappedFile mmf = MemoryMappedFile.OpenExisting(
-                NiteMetricsSnapshot.MapName,
+                mapName,
                 MemoryMappedFileRights.Read);
             using MemoryMappedViewAccessor accessor = mmf.CreateViewAccessor(
                 0,

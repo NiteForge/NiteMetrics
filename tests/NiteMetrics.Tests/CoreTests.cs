@@ -9,7 +9,8 @@ public class CoreTests
     [Fact]
     public unsafe void SharedMemory_PublishAndRead_RoundTripsSnapshot()
     {
-        using var publisher = new SharedMemoryPublisher();
+        string testMapName = $"NiteMetricsTest_{Guid.NewGuid():N}";
+        using var publisher = new SharedMemoryPublisher(testMapName);
 
         NiteMetricsSnapshot input = default;
         input.TrackedProcessId = 4242;
@@ -37,7 +38,7 @@ public class CoreTests
 
         publisher.Publish(ref input);
 
-        Assert.True(SharedMemoryReader.TryRead(out NiteMetricsSnapshot output));
+        Assert.True(SharedMemoryReader.TryRead(out NiteMetricsSnapshot output, mapName: testMapName));
         Assert.Equal(NiteMetricsSnapshot.ExpectedMagic, output.Magic);
         Assert.Equal(NiteMetricsSnapshot.CurrentVersion, output.Version);
         Assert.Equal(0u, output.Sequence & 1u);

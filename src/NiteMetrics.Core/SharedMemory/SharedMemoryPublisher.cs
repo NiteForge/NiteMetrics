@@ -21,7 +21,7 @@ public sealed partial class SharedMemoryPublisher : IDisposable
     private uint _sequence;
     private bool _disposed;
 
-    public SharedMemoryPublisher()
+    public SharedMemoryPublisher(string mapName = NiteMetricsSnapshot.MapName)
     {
         int capacity = Marshal.SizeOf<NiteMetricsSnapshot>();
 
@@ -32,7 +32,7 @@ public sealed partial class SharedMemoryPublisher : IDisposable
                 SectionSddl, SddlRevision1, out securityDescriptor, out _))
             {
                 _mmf = MemoryMappedFile.CreateOrOpen(
-                    NiteMetricsSnapshot.MapName,
+                    mapName,
                     capacity,
                     MemoryMappedFileAccess.ReadWrite);
                 _sectionHandle = IntPtr.Zero;
@@ -52,12 +52,12 @@ public sealed partial class SharedMemoryPublisher : IDisposable
                     PageReadWrite,
                     0,
                     (uint)capacity,
-                    NiteMetricsSnapshot.MapName);
+                    mapName);
 
                 if (rawHandle == IntPtr.Zero)
                 {
                     _mmf = MemoryMappedFile.CreateOrOpen(
-                        NiteMetricsSnapshot.MapName,
+                        mapName,
                         capacity,
                         MemoryMappedFileAccess.ReadWrite);
                     _sectionHandle = IntPtr.Zero;
@@ -66,7 +66,7 @@ public sealed partial class SharedMemoryPublisher : IDisposable
                 {
                     _sectionHandle = rawHandle;
                     _mmf = MemoryMappedFile.OpenExisting(
-                        NiteMetricsSnapshot.MapName,
+                        mapName,
                         MemoryMappedFileRights.ReadWrite);
                 }
             }
